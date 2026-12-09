@@ -358,6 +358,10 @@
       margin-top: 4px;
       padding-bottom: 6px;
     }
+    .voice-box { background: #f4f7f5; border: 1px solid #d5e0d9; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .voice-status { font-size: 13px; margin: 6px 0; color: #334; font-weight: 600; }
+    .voice-current { font-size: 15px; font-weight: 700; color: var(--sage, #2e6f40); margin-bottom: 8px; }
+    .voice-controls { display: flex; gap: 8px; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -395,6 +399,15 @@
     </div>
 
     <div class="card accent-sage" id="attendanceListCard" style="display:none;">
+      <div class="voice-box" id="voiceAttendanceBox">
+      <div class="voice-current" id="voiceCurrentStudent">Voice Attendance: Ready</div>
+      <div class="voice-status" id="voiceStatus">Click Start Voice Attendance after loading a class.</div>
+      <div class="voice-controls">
+        <button class="btn small" type="button" id="startVoiceBtn">🎤 Start Voice Attendance</button>
+        <button class="btn secondary small" type="button" id="voiceSkipAbsentBtn" disabled>⏭️ Mark Absent / Skip</button>
+        <button class="btn secondary small" type="button" id="stopVoiceBtn" disabled>⏹️ Stop</button>
+      </div>
+    </div>
       <div class="quick-actions">
         <button class="btn secondary small" id="markAllPresentBtn">Mark All Present</button>
         <button class="btn secondary small" id="markAllAbsentBtn">Mark All Absent</button>
@@ -858,6 +871,128 @@
     currentStudents.forEach(function (s) { attendanceStatus[s.rollNo] = 'Absent'; });
     renderAttendanceList();
   });
+  // --------- VOICE ATTENDANCE ---------
+    (function setupVoiceAttendance() {
+      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const startBtn = document.getElementById('startVoiceBtn');
+      const skipAbsentBtn = document.getElementById('voiceSkipAbsentBtn');
+      const stopBtn = document.getElementById('stopVoiceBtn');
+      const statusEl = document.getElementById('voiceStatus');
+      const currentEl = document.getElementById('voiceCurrentStudent');
+
+      let voiceActive = false;
+      let voiceIdx = 0;
+      let recognition = null;
+
+      function setControls(running) {
+        startBtn.disabled = running;
+        skipAbsentBtn.disabled = !running;
+        stopBtn.disabled = !running;
+      }
+
+      function stopVoice(msg) {
+        voiceActive = false;
+        if (recognition) {
+          try { recognition.onend = null; recognition.stop(); } catch (e) {}
+          recognition = null;
+        }
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        setControls(false);
+        currentEl.textContent = 'Voice Attendance: Stopped';
+        statusEl.textContent = msg || 'Stopped.';
+      }
+
+      function markAndAdvance(status) {
+        if (!voiceActive || voiceIdx >= currentStudents.length) return;
+        const student = currentStudents[voiceIdx];
+        attendanceStatus[student.rollNo] = status;
+        renderAttendanceList();
+        statusEl.textContent = `Marked ${student.name} as ${status}.`;
+        voiceIdx++;
+        callNextStudent();
+      }
+
+      function listenForResponse() {
+        if (!voiceActive) return;
+        if (!SpeechRecognition) {
+          statusEl.textContent = 'SpeechRecognition not supported in this browser. Use Mark Absent / Skip.';
+          return;
+        }
+        recognition = new SpeechRecognition();
+        recognition.lang = 'en-IN';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 3;
+
+        recognition.onresult = (event) => {
+          if (!voiceActive) return;
+          const transcript = Array.from(event.results[0])
+            .map(r => r.transcript.toLowerCase().trim())
+            .join(' ');
+          statusEl.textContent = `Heard: "${transcript}"`;
+          if (/\b(present|yes|here|yeah|yep)\b/.test(transcript)) {
+            markAndAdvance('Present');
+          } else if (/\b(absent|no|not here)\b/.test(transcript)) {
+            markAndAdvance('Absent');
+          } else {
+            statusEl.textContent = `Heard "${transcript}" — say "present" or "absent" (or use Mark Absent / Skip).`;
+            listenForResponse();
+          }
+        };
+
+        recognition.onerror = (e) => {
+          if (!voiceActive) return;
+          if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+            stopVoice('Microphone permission denied.');
+            return;
+          }
+          statusEl.textContent = `Listening retry (${e.error})...`;
+          setTimeout(() => { if (voiceActive) listenForResponse(); }, 400);
+        };
+
+        try { recognition.start(); } catch (e) {}
+      }
+
+      function callNextStudent() {
+        if (!voiceActive) return;
+        if (voiceIdx >= currentStudents.length) {
+          stopVoice('All students called! Review and click Save Attendance.');
+          toast('Voice attendance complete!');
+          return;
+        }
+        const student = currentStudents[voiceIdx];
+        currentEl.textContent = `Calling (${voiceIdx + 1}/${currentStudents.length}): ${student.name} (Roll ${student.rollNo})`;
+        statusEl.textContent = 'Speaking name...';
+
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(student.name);
+          utter.lang = 'en-IN';
+          utter.onend = () => {
+            if (!voiceActive) return;
+            statusEl.textContent = 'Listening for "present" or "absent"...';
+            listenForResponse();
+          };
+          window.speechSynthesis.speak(utter);
+        } else {
+          statusEl.textContent = 'Listening for "present" or "absent"...';
+          listenForResponse();
+        }
+      }
+
+      startBtn.addEventListener('click', () => {
+        if (!currentStudents || !currentStudents.length) {
+          toast('Load a class first!', true);
+          return;
+        }
+        voiceActive = true;
+        voiceIdx = 0;
+        setControls(true);
+        callNextStudent();
+      });
+
+      skipAbsentBtn.addEventListener('click', () => markAndAdvance('Absent'));
+      stopBtn.addEventListener('click', () => stopVoice('Stopped by user.'));
+    })();
 
   document.getElementById('saveAttendanceBtn').addEventListener('click', function () {
     const className = document.getElementById('attClassSelect').value;

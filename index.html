@@ -43,24 +43,146 @@
       color: var(--text);
       margin: 0;
       padding: 0;
+      min-height: 100vh;
     }
 
     h1, h2, h3, h4 { font-family: 'Fraunces', Georgia, serif; }
+
+    /* ---------- LOGIN SCREEN ---------- */
+    #loginScreen {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+    }
+    .login-card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-top: 4px solid var(--ink);
+      border-radius: 12px;
+      padding: 28px 24px 24px;
+      box-shadow: 0 10px 28px rgba(27, 67, 50, 0.12);
+    }
+    .login-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 22px;
+    }
+    .login-brand .seal {
+      width: 58px;
+      height: 58px;
+      margin-bottom: 10px;
+    }
+    .login-brand h2 {
+      margin: 0;
+      font-size: 22px;
+      color: var(--ink);
+    }
+    .login-brand p {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted);
+      font-family: 'Fraunces', serif;
+      font-style: italic;
+    }
+    .login-error {
+      display: none;
+      background: var(--clay-soft);
+      color: #9A3412;
+      border: 1px solid var(--clay);
+      border-radius: 7px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 12px;
+    }
+    .login-error.show { display: block; }
+    .password-wrap {
+      position: relative;
+      margin-bottom: 10px;
+    }
+    .password-wrap input {
+      margin-bottom: 0;
+      padding-right: 60px;
+    }
+    .toggle-pass-btn {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: var(--ink-2);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .session-checking {
+      text-align: center;
+      padding: 18px 0;
+      color: var(--muted);
+      font-size: 13.5px;
+    }
 
     /* ---------- HEADER ---------- */
     header {
       background: var(--ink);
       color: #F3EEDD;
-      padding: 22px 20px 0;
+      padding: 20px 20px 0;
       border-bottom: 3px solid var(--gold);
     }
     .brand {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 14px;
       max-width: 720px;
       margin: 0 auto;
-      padding-bottom: 18px;
+      padding-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .user-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .user-pill {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(244, 180, 0, 0.45);
+      color: #FBF7EC;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 20px;
+      font-weight: 500;
+    }
+    .user-pill strong { color: #FFD34D; }
+    .header-action {
+      background: transparent;
+      color: #FBF7EC;
+      border: 1px solid rgba(251, 247, 236, 0.4);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      font-family: 'Inter', sans-serif;
+    }
+    .header-action:hover {
+      background: rgba(244, 180, 0, 0.2);
+      border-color: var(--gold);
     }
     .seal {
       width: 50px;
@@ -198,7 +320,7 @@
       border-color: var(--gold);
       box-shadow: 0 0 0 3px rgba(244, 180, 0, 0.22);
     }
-    label { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+    label { font-size: 12.5px; color: var(--muted); font-weight: 600; display: block; margin-bottom: 4px; }
 
     button.btn {
       padding: 10px 16px;
@@ -285,6 +407,10 @@
       vertical-align: -2px;
       margin-right: 6px;
     }
+    .spinner.dark {
+      border-color: rgba(27,67,50,0.25);
+      border-top-color: var(--ink);
+    }
     @keyframes spin { to { transform: rotate(360deg); } }
 
     .quick-actions { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -366,220 +492,228 @@
 </head>
 <body>
 
-<header>
-  <div class="brand">
-    <div class="seal"><span>SA</span></div>
-    <div>
-      <h1>Synapse Academy</h1>
-      <p class="subtitle">Attendance &amp; Results Register</p>
-    </div>
-  </div>
-</header>
-
-<nav>
-  <button class="tab-btn active" data-tab="attendanceTab" style="--dot: var(--sage);"><span class="tab-dot"></span>Attendance</button>
-  <button class="tab-btn" data-tab="studentsTab" style="--dot: var(--gold);"><span class="tab-dot"></span>Students</button>
-  <button class="tab-btn" data-tab="classesTab" style="--dot: var(--ink-2);"><span class="tab-dot"></span>Classes</button>
-  <button class="tab-btn" data-tab="testsTab" style="--dot: var(--clay);"><span class="tab-dot"></span>Tests</button>
-  <button class="tab-btn" data-tab="reportsTab" style="--dot: var(--plum);"><span class="tab-dot"></span>Reports</button>
-  <button class="tab-btn" data-tab="whatsappTab" style="--dot: var(--teal);"><span class="tab-dot"></span>WhatsApp</button>
-</nav>
-
-<main>
-
-  <!-- ATTENDANCE TAB -->
-  <div id="attendanceTab" class="tab active">
-    <div class="card accent-sage">
-      <h3>Mark Attendance</h3>
-      <label>Class</label>
-      <select id="attClassSelect"></select>
-      <label>Date</label>
-      <input type="date" id="attDate">
-      <button class="btn secondary" id="loadAttendanceBtn" style="width:100%;">Load Class</button>
+<!-- ==================== LOGIN SCREEN ==================== -->
+<div id="loginScreen">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="seal"><span>SA</span></div>
+      <h2>Synapse Academy</h2>
+      <p>Authorized Staff Login</p>
     </div>
 
-    <div class="card accent-sage" id="attendanceListCard" style="display:none;">
-      <div class="voice-box" id="voiceAttendanceBox">
-      <div class="voice-current" id="voiceCurrentStudent">Voice Attendance: Ready</div>
-      <div class="voice-status" id="voiceStatus">Click Start Voice Attendance after loading a class.</div>
-      <div class="voice-controls">
-        <button class="btn small" type="button" id="startVoiceBtn">🎤 Start Voice Attendance</button>
-        <button class="btn secondary small" type="button" id="voiceSkipAbsentBtn" disabled>⏭️ Mark Absent / Skip</button>
-        <button class="btn secondary small" type="button" id="stopVoiceBtn" disabled>⏹️ Stop</button>
+    <div id="sessionChecking" class="session-checking">
+      <span class="spinner dark"></span>Checking session…
+    </div>
+
+    <form id="loginForm" style="display:none;" autocomplete="on">
+      <div id="loginError" class="login-error"></div>
+
+      <label for="loginUsername">Username</label>
+      <input type="text" id="loginUsername" placeholder="Enter your username" autocomplete="username" required>
+
+      <label for="loginPassword">Password</label>
+      <div class="password-wrap">
+        <input type="password" id="loginPassword" placeholder="Enter your password" autocomplete="current-password" required>
+        <button type="button" class="toggle-pass-btn" id="togglePassBtn">Show</button>
       </div>
-    </div>
-      <div class="quick-actions">
-        <button class="btn secondary small" id="markAllPresentBtn">Mark All Present</button>
-        <button class="btn secondary small" id="markAllAbsentBtn">Mark All Absent</button>
-      </div>
-      <div id="attendanceList"></div>
-      <button class="btn" id="saveAttendanceBtn" style="width:100%; margin-top:12px;">Save Attendance</button>
-    </div>
-  </div>
 
-  <!-- STUDENTS TAB -->
-  <div id="studentsTab" class="tab">
-    <div class="card accent-gold">
-      <h3>Add Student</h3>
-      <label>Class</label>
-      <select id="stuClassSelect"></select>
-      <div class="row">
+      <button type="submit" class="btn" id="loginSubmitBtn" style="width:100%; margin-top:8px;">Sign In</button>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== MAIN APP SHELL ==================== -->
+<div id="appShell" style="display:none;">
+  <header>
+    <div class="brand">
+      <div class="brand-left">
+        <div class="seal"><span>SA</span></div>
         <div>
-          <label>Roll No</label>
-          <input type="text" id="stuRoll" placeholder="e.g. 12">
-        </div>
-        <div>
-          <label>Name</label>
-          <input type="text" id="stuName" placeholder="Full name">
+          <h1>Synapse Academy</h1>
+          <p class="subtitle">Attendance &amp; Results Register</p>
         </div>
       </div>
-      <button class="btn" id="addStudentBtn" style="width:100%;">Add Student</button>
-    </div>
-
-    <div class="card accent-gold">
-      <h3>Students List</h3>
-      <div id="studentsList"><div class="empty">Select a class to view students.</div></div>
-    </div>
-  </div>
-
-  <!-- CLASSES TAB -->
-  <div id="classesTab" class="tab">
-    <div class="card accent-ink">
-      <h3>Add Class</h3>
-      <input type="text" id="newClassName" placeholder="e.g. Grade 12 Science">
-      <button class="btn" id="addClassBtn" style="width:100%;">Create Class</button>
-    </div>
-
-    <div class="card accent-ink">
-      <h3>Existing Classes</h3>
-      <div id="classesList"><div class="empty">No classes yet.</div></div>
-    </div>
-  </div>
-
-  <!-- TESTS TAB -->
-  <div id="testsTab" class="tab">
-    <div class="card accent-clay">
-      <h3>Enter Test Marks</h3>
-      <label>Class / Batches (tick one or more, e.g. both 10th batches)</label>
-      <div id="testClassChecks" class="check-group"></div>
-      <div class="row">
-        <div>
-          <label>Date of Test</label>
-          <input type="date" id="testDate">
-        </div>
-        <div>
-          <label>Total Marks</label>
-          <input type="number" id="testTotalMarks" min="1" placeholder="e.g. 55">
-        </div>
+      <div class="user-bar">
+        <span class="user-pill" id="userBadge"></span>
+        <a class="header-action" id="manageUsersLink" href="#" target="_blank" style="display:none;">Users Sheet ↗</a>
+        <button type="button" class="header-action" id="logoutBtn">Logout</button>
       </div>
-      <div class="row">
-        <div>
-          <label>Subject</label>
-          <input type="text" id="testSubject" placeholder="e.g. BIOLOGY">
-        </div>
-        <div>
-          <label>Chapter / Topic</label>
-          <input type="text" id="testChapter" placeholder="e.g. UNIT 2 - Genetics">
-        </div>
+    </div>
+  </header>
+
+  <nav>
+    <button class="tab-btn active" data-tab="attendanceTab" style="--dot: var(--sage);"><span class="tab-dot"></span>Attendance</button>
+    <button class="tab-btn" data-tab="studentsTab" style="--dot: var(--gold);"><span class="tab-dot"></span>Students</button>
+    <button class="tab-btn" data-tab="classesTab" style="--dot: var(--ink-2);"><span class="tab-dot"></span>Classes</button>
+    <button class="tab-btn" data-tab="testsTab" style="--dot: var(--clay);"><span class="tab-dot"></span>Tests</button>
+    <button class="tab-btn" data-tab="reportsTab" style="--dot: var(--plum);"><span class="tab-dot"></span>Reports</button>
+    <button class="tab-btn" data-tab="whatsappTab" style="--dot: var(--teal);"><span class="tab-dot"></span>WhatsApp</button>
+  </nav>
+
+  <main>
+
+    <!-- ATTENDANCE TAB -->
+    <div id="attendanceTab" class="tab active">
+      <div class="card accent-sage">
+        <h3>Mark Attendance</h3>
+        <label>Class</label>
+        <select id="attClassSelect"></select>
+        <label>Date</label>
+        <input type="date" id="attDate">
+        <button class="btn secondary" id="loadAttendanceBtn" style="width:100%;">Load Class</button>
       </div>
-      <button class="btn secondary" id="loadTestClassBtn" style="width:100%;">Load Class</button>
-      <p style="font-size:11.5px; color:var(--muted); margin:8px 0 0;">
-        Tip: to edit a test you already saved, tick the same classes and enter the same date + subject + chapter, then tap "Load Class" — existing marks will be filled in.
-      </p>
-    </div>
 
-    <div class="card accent-clay" id="testMarksCard" style="display:none;">
-      <div class="quick-actions">
-        <button class="btn secondary small" id="clearAllAbsentBtn">Clear All "AB"</button>
+      <div class="card accent-sage" id="attendanceListCard" style="display:none;">
+        <div class="voice-box" id="voiceAttendanceBox">
+          <div class="voice-current" id="voiceCurrentStudent">Voice Attendance: Ready</div>
+          <div class="voice-status" id="voiceStatus">Click Start Voice Attendance after loading a class.</div>
+          <div class="voice-controls">
+            <button class="btn small" type="button" id="startVoiceBtn">🎤 Start Voice Attendance</button>
+            <button class="btn secondary small" type="button" id="voiceSkipAbsentBtn" disabled>⏭️ Mark Absent / Skip</button>
+            <button class="btn secondary small" type="button" id="stopVoiceBtn" disabled>⏹️ Stop</button>
+          </div>
+        </div>
+        <div class="quick-actions">
+          <button class="btn secondary small" id="markAllPresentBtn">Mark All Present</button>
+          <button class="btn secondary small" id="markAllAbsentBtn">Mark All Absent</button>
+        </div>
+        <div id="attendanceList"></div>
+        <button class="btn" id="saveAttendanceBtn" style="width:100%; margin-top:12px;">Save Attendance</button>
       </div>
-      <div id="testMarksList"></div>
-      <button class="btn" id="saveTestBtn" style="width:100%; margin-top:12px;">Save Marks &amp; Generate Message</button>
     </div>
 
-    <div class="card wa-card" id="testMessageCard" style="display:none;">
-      <h4>Result Message</h4>
-      <textarea class="wa-textarea" id="testMessageArea" readonly></textarea>
-      <button class="btn secondary small" id="copyTestMessageBtn" style="margin-top:8px;">Copy Message</button>
+    <!-- STUDENTS TAB -->
+    <div id="studentsTab" class="tab">
+      <div class="card accent-gold">
+        <h3>Add Student</h3>
+        <label>Class</label>
+        <select id="stuClassSelect"></select>
+        <div class="row">
+          <div>
+            <label>Roll No</label>
+            <input type="text" id="stuRoll" placeholder="e.g. 12">
+          </div>
+          <div>
+            <label>Name</label>
+            <input type="text" id="stuName" placeholder="Full name">
+          </div>
+        </div>
+        <button class="btn" id="addStudentBtn" style="width:100%;">Add Student</button>
+      </div>
+
+      <div class="card accent-gold">
+        <h3>Students List</h3>
+        <div id="studentsList"><div class="empty">Select a class to view students.</div></div>
+      </div>
     </div>
 
-    <div class="card accent-clay">
-      <h3>Previous Tests</h3>
-      <label>Class / Batches</label>
-      <div id="testPrevClassChecks" class="check-group"></div>
-      <select id="testPrevSelect"><option value="">Select a class to see its tests</option></select>
-      <button class="btn secondary" id="viewPrevTestBtn" style="width:100%;">View / Copy Message</button>
+    <!-- CLASSES TAB -->
+    <div id="classesTab" class="tab">
+      <div class="card accent-ink">
+        <h3>Add Class</h3>
+        <input type="text" id="newClassName" placeholder="e.g. Grade 12 Science">
+        <button class="btn" id="addClassBtn" style="width:100%;">Create Class</button>
+      </div>
+
+      <div class="card accent-ink">
+        <h3>Existing Classes</h3>
+        <div id="classesList"><div class="empty">No classes yet.</div></div>
+      </div>
     </div>
-  </div>
 
-  <!-- REPORTS TAB -->
-  <div id="reportsTab" class="tab">
-    <div class="card accent-plum">
-      <h3>Student Performance Report</h3>
-      <label>Class</label>
-      <select id="reportClassSelect"></select>
-      <label>Student</label>
-      <select id="reportStudentSelect"><option value="">Select a class first</option></select>
-      <button class="btn" id="generateReportBtn" style="width:100%; margin-top:6px;">Generate PDF Report</button>
-      <p style="font-size:11.5px; color:var(--muted); margin:10px 0 0;">
-        The PDF includes every test result on record for this student, grouped by month, plus an attendance summary (days present / absent out of total days recorded).
-      </p>
+    <!-- TESTS TAB -->
+    <div id="testsTab" class="tab">
+      <div class="card accent-clay">
+        <h3>Enter Test Marks</h3>
+        <label>Class / Batches (tick one or more, e.g. both 10th batches)</label>
+        <div id="testClassChecks" class="check-group"></div>
+        <div class="row">
+          <div>
+            <label>Date of Test</label>
+            <input type="date" id="testDate">
+          </div>
+          <div>
+            <label>Total Marks</label>
+            <input type="number" id="testTotalMarks" min="1" placeholder="e.g. 55">
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label>Subject</label>
+            <input type="text" id="testSubject" placeholder="e.g. BIOLOGY">
+          </div>
+          <div>
+            <label>Chapter / Topic</label>
+            <input type="text" id="testChapter" placeholder="e.g. UNIT 2 - Genetics">
+          </div>
+        </div>
+        <button class="btn secondary" id="loadTestClassBtn" style="width:100%;">Load Class</button>
+        <p style="font-size:11.5px; color:var(--muted); margin:8px 0 0;">
+          Tip: to edit a test you already saved, tick the same classes and enter the same date + subject + chapter, then tap "Load Class" — existing marks will be filled in.
+        </p>
+      </div>
+
+      <div class="card accent-clay" id="testMarksCard" style="display:none;">
+        <div class="quick-actions">
+          <button class="btn secondary small" id="clearAllAbsentBtn">Clear All "AB"</button>
+        </div>
+        <div id="testMarksList"></div>
+        <button class="btn" id="saveTestBtn" style="width:100%; margin-top:12px;">Save Marks &amp; Generate Message</button>
+      </div>
+
+      <div class="card wa-card" id="testMessageCard" style="display:none;">
+        <h4>Result Message</h4>
+        <textarea class="wa-textarea" id="testMessageArea" readonly></textarea>
+        <button class="btn secondary small" id="copyTestMessageBtn" style="margin-top:8px;">Copy Message</button>
+      </div>
+
+      <div class="card accent-clay">
+        <h3>Previous Tests</h3>
+        <label>Class / Batches</label>
+        <div id="testPrevClassChecks" class="check-group"></div>
+        <select id="testPrevSelect"><option value="">Select a class to see its tests</option></select>
+        <button class="btn secondary" id="viewPrevTestBtn" style="width:100%;">View / Copy Message</button>
+      </div>
     </div>
-  </div>
 
-  <!-- WHATSAPP TAB -->
-  <div id="whatsappTab" class="tab">
-    <div class="card accent-teal">
-      <h3>Generate Attendance Messages</h3>
-      <label>Date</label>
-      <input type="date" id="waDate">
-      <button class="btn" id="generateWaBtn" style="width:100%;">Generate Messages</button>
+    <!-- REPORTS TAB -->
+    <div id="reportsTab" class="tab">
+      <div class="card accent-plum">
+        <h3>Student Performance Report</h3>
+        <label>Class</label>
+        <select id="reportClassSelect"></select>
+        <label>Student</label>
+        <select id="reportStudentSelect"><option value="">Select a class first</option></select>
+        <button class="btn" id="generateReportBtn" style="width:100%; margin-top:6px;">Generate PDF Report</button>
+        <p style="font-size:11.5px; color:var(--muted); margin:10px 0 0;">
+          The PDF includes every test result on record for this student, grouped by month, plus an attendance summary (days present / absent out of total days recorded).
+        </p>
+      </div>
     </div>
-    <div id="waResults"></div>
-  </div>
 
-  <footer class="foot">Synapse Academy · Attendance &amp; Results Register</footer>
+    <!-- WHATSAPP TAB -->
+    <div id="whatsappTab" class="tab">
+      <div class="card accent-teal">
+        <h3>Generate Attendance Messages</h3>
+        <label>Date</label>
+        <input type="date" id="waDate">
+        <button class="btn" id="generateWaBtn" style="width:100%;">Generate Messages</button>
+      </div>
+      <div id="waResults"></div>
+    </div>
 
-</main>
+    <footer class="foot">Synapse Academy · Attendance &amp; Results Register</footer>
+
+  </main>
+</div>
 
 <div class="toast" id="toast"></div>
 
 <script>
-  const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwf0vt-nFhaafTxHHj0pklvopI7piMO1d5hnt6eTZF_kkpS1D2VDFp3ufFk-Qk6N0gV6A/exec';
+  const AUTH_STORAGE_KEY = 'synapse_academy_auth_token';
+  let authToken = '';
+  let currentUser = null;
 
-if (typeof google === 'undefined' || !google.script || !google.script.run) {
-  window.google = {
-    script: {
-      run: new Proxy({}, {
-        get(_, prop) {
-          let onSuccess = () => {};
-          let onFailure = (err) => console.error(err);
-
-          const runner = new Proxy({}, {
-            get(_, fnName) {
-              if (fnName === 'withSuccessHandler') {
-                return (cb) => { onSuccess = cb; return runner; };
-              }
-              if (fnName === 'withFailureHandler') {
-                return (cb) => { onFailure = cb; return runner; };
-              }
-              return (...args) => {
-                fetch(APPS_SCRIPT_URL, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                  body: JSON.stringify({ fn: fnName, args: args })
-                })
-                  .then(r => r.json())
-                  .then(data => data.ok ? onSuccess(data.result) : onFailure(new Error(data.error)))
-                  .catch(onFailure);
-              };
-            }
-          });
-          return runner[prop];
-        }
-      })
-    }
-  };
-}
   let currentClasses = [];
   let currentStudents = []; // for attendance tab
   let attendanceStatus = {}; // rollNo -> 'Present' | 'Absent'
@@ -587,6 +721,174 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
   let testCurrentStudents = []; // for tests tab: [{ className, rollNo, name }]
   let testMarksState = {}; // "className::rollNo" -> number | 'AB'
   let prevTestsCache = []; // last getTestsForClasses() result for "Previous Tests"
+
+  // ---------- SAFE STORAGE HELPERS ----------
+  function getStoredToken() {
+    try { return localStorage.getItem(AUTH_STORAGE_KEY) || ''; } catch (e) { return authToken; }
+  }
+  function saveStoredToken(token) {
+    authToken = token || '';
+    try {
+      if (token) localStorage.setItem(AUTH_STORAGE_KEY, token);
+      else localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch (e) {}
+  }
+
+  // ---------- AUTH UI & SERVER WRAPPER ----------
+  function showLoginScreen(errorMsg) {
+    document.getElementById('appShell').style.display = 'none';
+    document.getElementById('loginScreen').style.display = 'flex';
+    document.getElementById('sessionChecking').style.display = 'none';
+    document.getElementById('loginForm').style.display = 'block';
+    const errEl = document.getElementById('loginError');
+    if (errorMsg) {
+      errEl.textContent = errorMsg;
+      errEl.classList.add('show');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.remove('show');
+    }
+    document.getElementById('loginPassword').value = '';
+    document.getElementById('loginUsername').focus();
+  }
+
+  function showAppShell(user, usersSheetUrl) {
+    currentUser = user;
+    document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('appShell').style.display = 'block';
+    document.getElementById('userBadge').innerHTML =
+      '<strong>' + escapeHtml(user.name || user.username) + '</strong> · ' + escapeHtml(user.role || 'Staff');
+
+    const sheetLink = document.getElementById('manageUsersLink');
+    if (usersSheetUrl) {
+      sheetLink.href = usersSheetUrl;
+      sheetLink.style.display = 'inline-block';
+    } else {
+      sheetLink.style.display = 'none';
+    }
+
+    refreshClassList();
+  }
+
+  function resetAppData() {
+    currentClasses = [];
+    currentStudents = [];
+    attendanceStatus = {};
+    testCurrentStudents = [];
+    testMarksState = {};
+    prevTestsCache = [];
+    document.getElementById('attendanceListCard').style.display = 'none';
+    document.getElementById('testMarksCard').style.display = 'none';
+    document.getElementById('testMessageCard').style.display = 'none';
+    document.getElementById('waResults').innerHTML = '';
+  }
+
+  /**
+   * Routes every authenticated backend call through Code.gs's runAuthorized().
+   * Automatically signs out if the server reports an expired/missing session.
+   */
+  function callServer(fn, args, onSuccess, onFailure) {
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (onSuccess) onSuccess(res);
+      })
+      .withFailureHandler(function (err) {
+        const msg = (err && err.message) ? err.message : String(err);
+        if (msg.indexOf('AUTH_REQUIRED:') !== -1) {
+          saveStoredToken('');
+          currentUser = null;
+          resetAppData();
+          const cleanMsg = msg.replace(/^.*AUTH_REQUIRED:\s*/, '') || 'Session expired. Please log in again.';
+          showLoginScreen(cleanMsg);
+          toast(cleanMsg, true);
+          return;
+        }
+        if (onFailure) onFailure(err);
+        else toast(msg, true);
+      })
+      .runAuthorized(authToken, fn, args || []);
+  }
+
+  // Show/hide password toggle
+  document.getElementById('togglePassBtn').addEventListener('click', function () {
+    const passInput = document.getElementById('loginPassword');
+    const isHidden = passInput.type === 'password';
+    passInput.type = isHidden ? 'text' : 'password';
+    this.textContent = isHidden ? 'Hide' : 'Show';
+  });
+
+  // Login form submit
+  document.getElementById('loginForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    const username = document.getElementById('loginUsername').value.trim();
+    const password = document.getElementById('loginPassword').value;
+    const errEl = document.getElementById('loginError');
+    const btn = document.getElementById('loginSubmitBtn');
+
+    errEl.classList.remove('show');
+    if (!username || !password) {
+      errEl.textContent = 'Please enter both username and password.';
+      errEl.classList.add('show');
+      return;
+    }
+
+    setBtnLoading(btn, true, 'Signing In…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        setBtnLoading(btn, false, 'Sign In');
+        if (!res || !res.ok) {
+          errEl.textContent = (res && res.error) ? res.error : 'Invalid username or password.';
+          errEl.classList.add('show');
+          return;
+        }
+        saveStoredToken(res.token);
+        showAppShell(res.user, res.usersSheetUrl);
+        toast('Welcome, ' + (res.user.name || res.user.username) + '!');
+      })
+      .withFailureHandler(function (err) {
+        setBtnLoading(btn, false, 'Sign In');
+        errEl.textContent = (err && err.message) ? err.message : String(err);
+        errEl.classList.add('show');
+      })
+      .loginUser(username, password);
+  });
+
+  // Logout button
+  document.getElementById('logoutBtn').addEventListener('click', function () {
+    const tokenToClear = authToken;
+    saveStoredToken('');
+    currentUser = null;
+    resetAppData();
+    showLoginScreen('');
+    toast('Logged out.');
+    if (tokenToClear) {
+      google.script.run.logoutUser(tokenToClear);
+    }
+  });
+
+  // Boot: verify saved session before showing the app
+  function initAuth() {
+    const saved = getStoredToken();
+    if (!saved) {
+      showLoginScreen('');
+      return;
+    }
+    authToken = saved;
+    google.script.run
+      .withSuccessHandler(function (res) {
+        if (res && res.valid && res.user) {
+          showAppShell(res.user, res.usersSheetUrl);
+        } else {
+          saveStoredToken('');
+          showLoginScreen('');
+        }
+      })
+      .withFailureHandler(function () {
+        saveStoredToken('');
+        showLoginScreen('');
+      })
+      .verifySession(saved);
+  }
 
   // ---------- UTIL ----------
   function toast(msg, isError) {
@@ -616,16 +918,12 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
-  // Combines the separate Subject and Chapter/Topic boxes into the single
-  // "subject" string the backend expects (e.g. "BIOLOGY (UNIT 2 - Genetics)").
   function getCombinedTestSubject() {
     const subject = document.getElementById('testSubject').value.trim();
     const chapter = document.getElementById('testChapter').value.trim();
     return chapter ? (subject + ' (' + chapter + ')') : subject;
   }
 
-  // Decodes a base64 PDF returned from the server and triggers a browser
-  // download of it — used by the Reports tab.
   function downloadBase64Pdf(base64, filename) {
     const byteChars = atob(base64);
     const byteNumbers = new Array(byteChars.length);
@@ -642,14 +940,12 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   }
 
-  // Returns the values of all ticked checkboxes inside a container.
   function getCheckedClasses(containerId) {
     return Array.prototype.slice
       .call(document.querySelectorAll('#' + containerId + ' input:checked'))
       .map(function (cb) { return cb.value; });
   }
 
-  // Builds the checkbox lists used by the Tests tab (keeps existing ticks).
   function populateClassChecks() {
     ['testClassChecks', 'testPrevClassChecks'].forEach(function (id) {
       const el = document.getElementById(id);
@@ -692,15 +988,17 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
 
   // ---------- INIT ----------
   function refreshClassList() {
-    google.script.run
-      .withSuccessHandler(function (classes) {
+    callServer(
+      'getClassList',
+      [],
+      function (classes) {
         currentClasses = classes;
         populateClassSelects();
         populateClassChecks();
         renderClassesList();
-      })
-      .withFailureHandler(function (err) { toast(err.message || String(err), true); })
-      .getClassList();
+      },
+      function (err) { toast(err.message || String(err), true); }
+    );
   }
 
   function populateClassSelects() {
@@ -732,18 +1030,20 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     if (!name) { toast('Enter a class name.', true); return; }
     const btn = this;
     setBtnLoading(btn, true, 'Create Class');
-    google.script.run
-      .withSuccessHandler(function () {
+    callServer(
+      'addClass',
+      [name],
+      function () {
         setBtnLoading(btn, false, 'Create Class');
         document.getElementById('newClassName').value = '';
         toast('Class "' + name + '" created.');
         refreshClassList();
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Create Class');
         toast(err.message || String(err), true);
-      })
-      .addClass(name);
+      }
+    );
   });
 
   function renderClassesList() {
@@ -762,10 +1062,12 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
         '<button class="btn secondary small" data-name="' + escapeHtml(c.name) + '">Remove</button>';
       div.querySelector('button').addEventListener('click', function () {
         if (!confirm('Remove "' + c.name + '" from the app? The Google Sheet itself will NOT be deleted.')) return;
-        google.script.run
-          .withSuccessHandler(function () { toast('Class removed.'); refreshClassList(); })
-          .withFailureHandler(function (err) { toast(err.message || String(err), true); })
-          .deleteClass(c.name);
+        callServer(
+          'deleteClass',
+          [c.name],
+          function () { toast('Class removed.'); refreshClassList(); },
+          function (err) { toast(err.message || String(err), true); }
+        );
       });
       el.appendChild(div);
     });
@@ -779,8 +1081,10 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     const el = document.getElementById('studentsList');
     if (!className) { el.innerHTML = '<div class="empty">Select a class to view students.</div>'; return; }
     el.innerHTML = '<div class="empty">Loading…</div>';
-    google.script.run
-      .withSuccessHandler(function (students) {
+    callServer(
+      'getStudents',
+      [className],
+      function (students) {
         if (!students.length) { el.innerHTML = '<div class="empty">No students added yet.</div>'; return; }
         el.innerHTML = '';
         students.forEach(function (s) {
@@ -791,16 +1095,21 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
             '<button class="btn secondary small" data-roll="' + escapeHtml(s.rollNo) + '">Remove</button>';
           div.querySelector('button').addEventListener('click', function () {
             if (!confirm('Remove ' + s.name + ' (Roll ' + s.rollNo + ')?')) return;
-            google.script.run
-              .withSuccessHandler(function () { toast('Student removed.'); loadStudentsList(); })
-              .withFailureHandler(function (err) { toast(err.message || String(err), true); })
-              .deleteStudent(className, s.rollNo);
+            callServer(
+              'deleteStudent',
+              [className, s.rollNo],
+              function () { toast('Student removed.'); loadStudentsList(); },
+              function (err) { toast(err.message || String(err), true); }
+            );
           });
           el.appendChild(div);
         });
-      })
-      .withFailureHandler(function (err) { el.innerHTML = '<div class="empty">Error loading students.</div>'; toast(err.message || String(err), true); })
-      .getStudents(className);
+      },
+      function (err) {
+        el.innerHTML = '<div class="empty">Error loading students.</div>';
+        toast(err.message || String(err), true);
+      }
+    );
   }
 
   document.getElementById('addStudentBtn').addEventListener('click', function () {
@@ -811,19 +1120,21 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     if (!roll || !name) { toast('Enter roll number and name.', true); return; }
     const btn = this;
     setBtnLoading(btn, true, 'Add Student');
-    google.script.run
-      .withSuccessHandler(function () {
+    callServer(
+      'addStudent',
+      [className, roll, name],
+      function () {
         setBtnLoading(btn, false, 'Add Student');
         document.getElementById('stuRoll').value = '';
         document.getElementById('stuName').value = '';
         toast('Student added.');
         loadStudentsList();
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Add Student');
         toast(err.message || String(err), true);
-      })
-      .addStudent(className, roll, name);
+      }
+    );
   });
 
   // ---------- ATTENDANCE TAB ----------
@@ -837,8 +1148,10 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     const btn = this;
     setBtnLoading(btn, true, 'Load Class');
 
-    google.script.run
-      .withSuccessHandler(function (students) {
+    callServer(
+      'getStudents',
+      [className],
+      function (students) {
         currentStudents = students;
         if (!students.length) {
           setBtnLoading(btn, false, 'Load Class');
@@ -846,28 +1159,30 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
           document.getElementById('attendanceListCard').style.display = 'none';
           return;
         }
-        google.script.run
-          .withSuccessHandler(function (existing) {
+        callServer(
+          'getAttendanceForDate',
+          [className, isoDate],
+          function (existing) {
             setBtnLoading(btn, false, 'Load Class');
             attendanceStatus = {};
             students.forEach(function (s) {
               attendanceStatus[s.rollNo] = existing[s.rollNo] || 'Present';
             });
             renderAttendanceList(displayDate);
-          })
-          .withFailureHandler(function () {
+          },
+          function () {
             setBtnLoading(btn, false, 'Load Class');
             attendanceStatus = {};
             students.forEach(function (s) { attendanceStatus[s.rollNo] = 'Present'; });
             renderAttendanceList(displayDate);
-          })
-          .getAttendanceForDate(className, isoDate);
-      })
-      .withFailureHandler(function (err) {
+          }
+        );
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Load Class');
         toast(err.message || String(err), true);
-      })
-      .getStudents(className);
+      }
+    );
   });
 
   function renderAttendanceList(displayDate) {
@@ -907,128 +1222,129 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     currentStudents.forEach(function (s) { attendanceStatus[s.rollNo] = 'Absent'; });
     renderAttendanceList();
   });
+
   // --------- VOICE ATTENDANCE ---------
-    (function setupVoiceAttendance() {
-      const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-      const startBtn = document.getElementById('startVoiceBtn');
-      const skipAbsentBtn = document.getElementById('voiceSkipAbsentBtn');
-      const stopBtn = document.getElementById('stopVoiceBtn');
-      const statusEl = document.getElementById('voiceStatus');
-      const currentEl = document.getElementById('voiceCurrentStudent');
+  (function setupVoiceAttendance() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const startBtn = document.getElementById('startVoiceBtn');
+    const skipAbsentBtn = document.getElementById('voiceSkipAbsentBtn');
+    const stopBtn = document.getElementById('stopVoiceBtn');
+    const statusEl = document.getElementById('voiceStatus');
+    const currentEl = document.getElementById('voiceCurrentStudent');
 
-      let voiceActive = false;
-      let voiceIdx = 0;
-      let recognition = null;
+    let voiceActive = false;
+    let voiceIdx = 0;
+    let recognition = null;
 
-      function setControls(running) {
-        startBtn.disabled = running;
-        skipAbsentBtn.disabled = !running;
-        stopBtn.disabled = !running;
+    function setControls(running) {
+      startBtn.disabled = running;
+      skipAbsentBtn.disabled = !running;
+      stopBtn.disabled = !running;
+    }
+
+    function stopVoice(msg) {
+      voiceActive = false;
+      if (recognition) {
+        try { recognition.onend = null; recognition.stop(); } catch (e) {}
+        recognition = null;
       }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      setControls(false);
+      currentEl.textContent = 'Voice Attendance: Stopped';
+      statusEl.textContent = msg || 'Stopped.';
+    }
 
-      function stopVoice(msg) {
-        voiceActive = false;
-        if (recognition) {
-          try { recognition.onend = null; recognition.stop(); } catch (e) {}
-          recognition = null;
-        }
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        setControls(false);
-        currentEl.textContent = 'Voice Attendance: Stopped';
-        statusEl.textContent = msg || 'Stopped.';
+    function markAndAdvance(status) {
+      if (!voiceActive || voiceIdx >= currentStudents.length) return;
+      const student = currentStudents[voiceIdx];
+      attendanceStatus[student.rollNo] = status;
+      renderAttendanceList();
+      statusEl.textContent = 'Marked ' + student.name + ' as ' + status + '.';
+      voiceIdx++;
+      callNextStudent();
+    }
+
+    function listenForResponse() {
+      if (!voiceActive) return;
+      if (!SpeechRecognition) {
+        statusEl.textContent = 'SpeechRecognition not supported in this browser. Use Mark Absent / Skip.';
+        return;
       }
+      recognition = new SpeechRecognition();
+      recognition.lang = 'en-IN';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 3;
 
-      function markAndAdvance(status) {
-        if (!voiceActive || voiceIdx >= currentStudents.length) return;
-        const student = currentStudents[voiceIdx];
-        attendanceStatus[student.rollNo] = status;
-        renderAttendanceList();
-        statusEl.textContent = `Marked ${student.name} as ${status}.`;
-        voiceIdx++;
-        callNextStudent();
-      }
-
-      function listenForResponse() {
+      recognition.onresult = function (event) {
         if (!voiceActive) return;
-        if (!SpeechRecognition) {
-          statusEl.textContent = 'SpeechRecognition not supported in this browser. Use Mark Absent / Skip.';
-          return;
-        }
-        recognition = new SpeechRecognition();
-        recognition.lang = 'en-IN';
-        recognition.interimResults = false;
-        recognition.maxAlternatives = 3;
-
-        recognition.onresult = (event) => {
-          if (!voiceActive) return;
-          const transcript = Array.from(event.results[0])
-            .map(r => r.transcript.toLowerCase().trim())
-            .join(' ');
-          statusEl.textContent = `Heard: "${transcript}"`;
-          if (/\b(present|yes|here|yeah|yep)\b/.test(transcript)) {
-            markAndAdvance('Present');
-          } else if (/\b(absent|no|not here)\b/.test(transcript)) {
-            markAndAdvance('Absent');
-          } else {
-            statusEl.textContent = `Heard "${transcript}" — say "present" or "absent" (or use Mark Absent / Skip).`;
-            listenForResponse();
-          }
-        };
-
-        recognition.onerror = (e) => {
-          if (!voiceActive) return;
-          if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-            stopVoice('Microphone permission denied.');
-            return;
-          }
-          statusEl.textContent = `Listening retry (${e.error})...`;
-          setTimeout(() => { if (voiceActive) listenForResponse(); }, 400);
-        };
-
-        try { recognition.start(); } catch (e) {}
-      }
-
-      function callNextStudent() {
-        if (!voiceActive) return;
-        if (voiceIdx >= currentStudents.length) {
-          stopVoice('All students called! Review and click Save Attendance.');
-          toast('Voice attendance complete!');
-          return;
-        }
-        const student = currentStudents[voiceIdx];
-        currentEl.textContent = `Calling (${voiceIdx + 1}/${currentStudents.length}): ${student.name} (Roll ${student.rollNo})`;
-        statusEl.textContent = 'Speaking name...';
-
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(student.name);
-          utter.lang = 'en-IN';
-          utter.onend = () => {
-            if (!voiceActive) return;
-            statusEl.textContent = 'Listening for "present" or "absent"...';
-            listenForResponse();
-          };
-          window.speechSynthesis.speak(utter);
+        const transcript = Array.from(event.results[0])
+          .map(function (r) { return r.transcript.toLowerCase().trim(); })
+          .join(' ');
+        statusEl.textContent = 'Heard: "' + transcript + '"';
+        if (/\b(present|yes|here|yeah|yep)\b/.test(transcript)) {
+          markAndAdvance('Present');
+        } else if (/\b(absent|no|not here)\b/.test(transcript)) {
+          markAndAdvance('Absent');
         } else {
-          statusEl.textContent = 'Listening for "present" or "absent"...';
+          statusEl.textContent = 'Heard "' + transcript + '" — say "present" or "absent" (or use Mark Absent / Skip).';
           listenForResponse();
         }
-      }
+      };
 
-      startBtn.addEventListener('click', () => {
-        if (!currentStudents || !currentStudents.length) {
-          toast('Load a class first!', true);
+      recognition.onerror = function (e) {
+        if (!voiceActive) return;
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          stopVoice('Microphone permission denied.');
           return;
         }
-        voiceActive = true;
-        voiceIdx = 0;
-        setControls(true);
-        callNextStudent();
-      });
+        statusEl.textContent = 'Listening retry (' + e.error + ')...';
+        setTimeout(function () { if (voiceActive) listenForResponse(); }, 400);
+      };
 
-      skipAbsentBtn.addEventListener('click', () => markAndAdvance('Absent'));
-      stopBtn.addEventListener('click', () => stopVoice('Stopped by user.'));
-    })();
+      try { recognition.start(); } catch (e) {}
+    }
+
+    function callNextStudent() {
+      if (!voiceActive) return;
+      if (voiceIdx >= currentStudents.length) {
+        stopVoice('All students called! Review and click Save Attendance.');
+        toast('Voice attendance complete!');
+        return;
+      }
+      const student = currentStudents[voiceIdx];
+      currentEl.textContent = 'Calling (' + (voiceIdx + 1) + '/' + currentStudents.length + '): ' + student.name + ' (Roll ' + student.rollNo + ')';
+      statusEl.textContent = 'Speaking name...';
+
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(student.name);
+        utter.lang = 'en-IN';
+        utter.onend = function () {
+          if (!voiceActive) return;
+          statusEl.textContent = 'Listening for "present" or "absent"...';
+          listenForResponse();
+        };
+        window.speechSynthesis.speak(utter);
+      } else {
+        statusEl.textContent = 'Listening for "present" or "absent"...';
+        listenForResponse();
+      }
+    }
+
+    startBtn.addEventListener('click', function () {
+      if (!currentStudents || !currentStudents.length) {
+        toast('Load a class first!', true);
+        return;
+      }
+      voiceActive = true;
+      voiceIdx = 0;
+      setControls(true);
+      callNextStudent();
+    });
+
+    skipAbsentBtn.addEventListener('click', function () { markAndAdvance('Absent'); });
+    stopBtn.addEventListener('click', function () { stopVoice('Stopped by user.'); });
+  })();
 
   document.getElementById('saveAttendanceBtn').addEventListener('click', function () {
     const className = document.getElementById('attClassSelect').value;
@@ -1041,16 +1357,18 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
 
     const btn = this;
     setBtnLoading(btn, true, 'Save Attendance');
-    google.script.run
-      .withSuccessHandler(function (res) {
+    callServer(
+      'markAttendance',
+      [className, isoDate, records],
+      function (res) {
         setBtnLoading(btn, false, 'Save Attendance');
         toast('Attendance saved for ' + res.date + ' (' + res.marked + ' students).');
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Save Attendance');
         toast(err.message || String(err), true);
-      })
-      .markAttendance(className, isoDate, records);
+      }
+    );
   });
 
   // ---------- TESTS TAB (multi-class) ----------
@@ -1070,8 +1388,10 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     setBtnLoading(btn, true, 'Load Class');
     document.getElementById('testMessageCard').style.display = 'none';
 
-    google.script.run
-      .withSuccessHandler(function (students) {
+    callServer(
+      'getStudentsForClasses',
+      [classNames],
+      function (students) {
         testCurrentStudents = students;
         if (!students.length) {
           setBtnLoading(btn, false, 'Load Class');
@@ -1079,8 +1399,10 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
           document.getElementById('testMarksCard').style.display = 'none';
           return;
         }
-        google.script.run
-          .withSuccessHandler(function (existing) {
+        callServer(
+          'getMarksForTestMulti',
+          [classNames, isoDate, subject],
+          function (existing) {
             setBtnLoading(btn, false, 'Load Class');
             testMarksState = {};
             students.forEach(function (s) {
@@ -1092,20 +1414,20 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
               toast('Existing marks for this test were loaded.');
             }
             renderTestMarksList();
-          })
-          .withFailureHandler(function () {
+          },
+          function () {
             setBtnLoading(btn, false, 'Load Class');
             testMarksState = {};
             students.forEach(function (s) { testMarksState[testKey(s)] = ''; });
             renderTestMarksList();
-          })
-          .getMarksForTestMulti(classNames, isoDate, subject);
-      })
-      .withFailureHandler(function (err) {
+          }
+        );
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Load Class');
         toast(err.message || String(err), true);
-      })
-      .getStudentsForClasses(classNames);
+      }
+    );
   });
 
   function renderTestMarksList() {
@@ -1174,25 +1496,29 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
 
     const btn = this;
     setBtnLoading(btn, true, 'Save Marks & Generate Message');
-    google.script.run
-      .withSuccessHandler(function (res) {
+    callServer(
+      'recordTestMarksMulti',
+      [classNames, isoDate, subject, totalMarks, records],
+      function (res) {
         toast('Marks saved for ' + res.subject + ' (' + res.marked + ' students).');
-        google.script.run
-          .withSuccessHandler(function (msgRes) {
+        callServer(
+          'generateCombinedTestMessage',
+          [classNames, isoDate, subject],
+          function (msgRes) {
             setBtnLoading(btn, false, 'Save Marks & Generate Message');
             showTestMessage(msgRes.message);
-          })
-          .withFailureHandler(function (err) {
+          },
+          function (err) {
             setBtnLoading(btn, false, 'Save Marks & Generate Message');
             toast(err.message || String(err), true);
-          })
-          .generateCombinedTestMessage(classNames, isoDate, subject);
-      })
-      .withFailureHandler(function (err) {
+          }
+        );
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Save Marks & Generate Message');
         toast(err.message || String(err), true);
-      })
-      .recordTestMarksMulti(classNames, isoDate, subject, totalMarks, records);
+      }
+    );
   });
 
   function showTestMessage(message) {
@@ -1213,8 +1539,10 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
       return;
     }
     sel.innerHTML = '<option value="">Loading…</option>';
-    google.script.run
-      .withSuccessHandler(function (tests) {
+    callServer(
+      'getTestsForClasses',
+      [classNames],
+      function (tests) {
         prevTestsCache = tests;
         if (!tests.length) {
           sel.innerHTML = '<option value="">No tests saved yet for these classes</option>';
@@ -1227,12 +1555,12 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
           opt.textContent = t.subject + ' — ' + t.displayDate + ' (' + t.totalMarks + ' marks)';
           sel.appendChild(opt);
         });
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         sel.innerHTML = '<option value="">Error loading tests</option>';
         toast(err.message || String(err), true);
-      })
-      .getTestsForClasses(classNames);
+      }
+    );
   });
 
   document.getElementById('viewPrevTestBtn').addEventListener('click', function () {
@@ -1244,17 +1572,19 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
 
     const btn = this;
     setBtnLoading(btn, true, 'View / Copy Message');
-    google.script.run
-      .withSuccessHandler(function (msgRes) {
+    callServer(
+      'generateCombinedTestMessage',
+      [classNames, t.isoDate, t.subject],
+      function (msgRes) {
         setBtnLoading(btn, false, 'View / Copy Message');
         showTestMessage(msgRes.message);
         document.getElementById('testMessageCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         setBtnLoading(btn, false, 'View / Copy Message');
         toast(err.message || String(err), true);
-      })
-      .generateCombinedTestMessage(classNames, t.isoDate, t.subject);
+      }
+    );
   });
 
   // ---------- REPORTS TAB ----------
@@ -1266,8 +1596,10 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
       return;
     }
     sel.innerHTML = '<option value="">Loading…</option>';
-    google.script.run
-      .withSuccessHandler(function (students) {
+    callServer(
+      'getStudents',
+      [className],
+      function (students) {
         if (!students.length) {
           sel.innerHTML = '<option value="">No students in this class yet</option>';
           return;
@@ -1279,12 +1611,12 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
           opt.textContent = 'Roll ' + s.rollNo + ' — ' + s.name;
           sel.appendChild(opt);
         });
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         sel.innerHTML = '<option value="">Error loading students</option>';
         toast(err.message || String(err), true);
-      })
-      .getStudents(className);
+      }
+    );
   });
 
   document.getElementById('generateReportBtn').addEventListener('click', function () {
@@ -1295,17 +1627,19 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
 
     const btn = this;
     setBtnLoading(btn, true, 'Generate PDF Report');
-    google.script.run
-      .withSuccessHandler(function (res) {
+    callServer(
+      'generatePerformanceReportPdf',
+      [className, rollNo],
+      function (res) {
         setBtnLoading(btn, false, 'Generate PDF Report');
         downloadBase64Pdf(res.base64, res.fileName);
         toast('Report downloaded: ' + res.fileName);
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Generate PDF Report');
         toast(err.message || String(err), true);
-      })
-      .generatePerformanceReportPdf(className, rollNo);
+      }
+    );
   });
 
   // ---------- WHATSAPP TAB ----------
@@ -1314,16 +1648,18 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     if (!isoDate) { toast('Pick a date first.', true); return; }
     const btn = this;
     setBtnLoading(btn, true, 'Generate Messages');
-    google.script.run
-      .withSuccessHandler(function (results) {
+    callServer(
+      'getWhatsAppMessages',
+      [isoDate],
+      function (results) {
         setBtnLoading(btn, false, 'Generate Messages');
         renderWaResults(results);
-      })
-      .withFailureHandler(function (err) {
+      },
+      function (err) {
         setBtnLoading(btn, false, 'Generate Messages');
         toast(err.message || String(err), true);
-      })
-      .getWhatsAppMessages(isoDate);
+      }
+    );
   });
 
   function renderWaResults(results) {
@@ -1384,8 +1720,8 @@ if (typeof google === 'undefined' || !google.script || !google.script.run) {
     setTimeout(function () { btn.textContent = original; }, 1500);
   }
 
-  // boot
-  refreshClassList();
+  // Boot with authentication check
+  initAuth();
 </script>
 
 </body>

@@ -1,1728 +1,1460 @@
-<!DOCTYPE html>
-<html>
-<head>
-  <base target="_top">
-  <meta charset="utf-8">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      /* ---- Yellow & Green palette ---- */
-      --ink: #1B4332;        /* primary text, header — deep forest green */
-      --ink-2: #2D6A4F;      /* structural green — Classes */
-      --gold: #F4B400;       /* seal / accent — Students, now yellow */
-      --gold-soft: #FDF0C6;
-      --sage: #52B788;       /* present / Attendance */
-      --sage-soft: #E3F5EA;
-      --clay: #D97706;       /* absent / Tests / danger — amber */
-      --clay-soft: #FCEEDA;
-      --teal: #40916C;       /* WhatsApp / messaging — green */
-      --teal-soft: #E1F0E7;
-      --plum: #6D4C9F;       /* Reports accent — purple */
-      --plum-soft: #EDE6F7;
+/**
+ * ATTENDANCE MANAGER — Google Apps Script Web App
+ * -------------------------------------------------
+ * Each class gets its own Google Spreadsheet (created automatically) with:
+ *   - "Students"              : RollNo | Name
+ *   - "Attendance - Mon YYYY" : RollNo | Name | <date1> | <date2> | ...
+ *   - "Tests - Mon YYYY"      : RollNo | Name | <test1 header> | <test2 header> | ...
+ * Each test column header encodes "Subject - dd-Mon-yyyy - NNM" so a test
+ * can be found again later to edit marks or regenerate its message.
+ *
+ * AUTHENTICATION:
+ *   - Managed via an auto-created "Synapse Academy - Authorized Users" spreadsheet
+ *     in the "Attendance Manager - Class Sheets" Drive folder.
+ *   - Columns: Username | Password | Name | Role | Status (Active / Disabled)
+ *   - Default login on first setup: admin / synapse123 (change immediately in the sheet).
+ *
+ * The Class -> Spreadsheet mapping is stored in Script Properties, so it
+ * persists across edits/redeployments and needs no separate "master" sheet.
+ *
+ * SETUP:
+ * 1. Paste this file into Code.gs of your Apps Script project.
+ * 2. Update Index.html with the login-enabled version.
+ * 3. Deploy > Manage deployments > pencil icon > Version: New version > Deploy.
+ */
 
-      --parchment: #FFFBEA;  /* page background — pale yellow */
-      --card: #FFFFF7;       /* card surface */
-      --line: #E6DFA8;       /* hairline rule */
-      --text: #1B2B1F;
-      --muted: #6B7A5E;
-    }
-    * { box-sizing: border-box; }
+const CLASS_MAP_KEY = 'CLASS_MAP';
+const USERS_SHEET_ID_KEY = 'USERS_SHEET_ID';
+const USERS_SHEET_FILE_NAME = 'Synapse Academy - Authorized Users';
+const USERS_TAB_NAME = 'Users';
+const SESSION_PREFIX = 'SESSION_';
+const SESSION_TTL_SECONDS = 21600; // 6 hours
 
-    body {
-      font-family: 'Inter', -apple-system, Roboto, Arial, sans-serif;
-      background:
-        repeating-linear-gradient(
-          to bottom,
-          rgba(244, 180, 0, 0) 0px,
-          rgba(244, 180, 0, 0) 33px,
-          rgba(244, 180, 0, 0.07) 34px
-        ),
-        var(--parchment);
-      color: var(--text);
-      margin: 0;
-      padding: 0;
-      min-height: 100vh;
-    }
+const FOLDER_NAME = 'Attendance Manager - Class Sheets';
+const ATTENDANCE_SHEET_PREFIX = 'Attendance - ';
+const TEST_SHEET_PREFIX = 'Tests - ';
+const MONTH_NAMES_ = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const FULL_MONTH_NAMES_ = ['January','February','March','April','May','June','July',
+  'August','September','October','November','December'];
 
-    h1, h2, h3, h4 { font-family: 'Fraunces', Georgia, serif; }
+// ---------------------------------------------------------------------
+// AUTHENTICATION (GOOGLE SHEET + SERVER-SIDE SESSIONS)
+// ---------------------------------------------------------------------
+function getOrCreateUsersSpreadsheet_() {
+  const props = PropertiesService.getScriptProperties();
+  const savedId = props.getProperty(USERS_SHEET_ID_KEY);
 
-    /* ---------- LOGIN SCREEN ---------- */
-    #loginScreen {
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px 16px;
-    }
-    .login-card {
-      width: 100%;
-      max-width: 400px;
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-top: 4px solid var(--ink);
-      border-radius: 12px;
-      padding: 28px 24px 24px;
-      box-shadow: 0 10px 28px rgba(27, 67, 50, 0.12);
-    }
-    .login-brand {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      margin-bottom: 22px;
-    }
-    .login-brand .seal {
-      width: 58px;
-      height: 58px;
-      margin-bottom: 10px;
-    }
-    .login-brand h2 {
-      margin: 0;
-      font-size: 22px;
-      color: var(--ink);
-    }
-    .login-brand p {
-      margin: 4px 0 0;
-      font-size: 13px;
-      color: var(--muted);
-      font-family: 'Fraunces', serif;
-      font-style: italic;
-    }
-    .login-error {
-      display: none;
-      background: var(--clay-soft);
-      color: #9A3412;
-      border: 1px solid var(--clay);
-      border-radius: 7px;
-      padding: 9px 12px;
-      font-size: 12.5px;
-      font-weight: 600;
-      margin-bottom: 12px;
-    }
-    .login-error.show { display: block; }
-    .password-wrap {
-      position: relative;
-      margin-bottom: 10px;
-    }
-    .password-wrap input {
-      margin-bottom: 0;
-      padding-right: 60px;
-    }
-    .toggle-pass-btn {
-      position: absolute;
-      right: 8px;
-      top: 50%;
-      transform: translateY(-50%);
-      border: none;
-      background: transparent;
-      color: var(--ink-2);
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      padding: 4px 6px;
-    }
-    .session-checking {
-      text-align: center;
-      padding: 18px 0;
-      color: var(--muted);
-      font-size: 13.5px;
-    }
-
-    /* ---------- HEADER ---------- */
-    header {
-      background: var(--ink);
-      color: #F3EEDD;
-      padding: 20px 20px 0;
-      border-bottom: 3px solid var(--gold);
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      max-width: 720px;
-      margin: 0 auto;
-      padding-bottom: 16px;
-      flex-wrap: wrap;
-    }
-    .brand-left {
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
-    .user-bar {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .user-pill {
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(244, 180, 0, 0.45);
-      color: #FBF7EC;
-      font-size: 12px;
-      padding: 5px 10px;
-      border-radius: 20px;
-      font-weight: 500;
-    }
-    .user-pill strong { color: #FFD34D; }
-    .header-action {
-      background: transparent;
-      color: #FBF7EC;
-      border: 1px solid rgba(251, 247, 236, 0.4);
-      border-radius: 7px;
-      padding: 5px 10px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-      font-family: 'Inter', sans-serif;
-    }
-    .header-action:hover {
-      background: rgba(244, 180, 0, 0.2);
-      border-color: var(--gold);
-    }
-    .seal {
-      width: 50px;
-      height: 50px;
-      border-radius: 50%;
-      flex-shrink: 0;
-      background: radial-gradient(circle at 32% 28%, #FFD34D, var(--gold) 60%, #B8860B 100%);
-      border: 2px solid #FCE29B;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.35), inset 0 1px 1px rgba(255,255,255,0.35);
-    }
-    .seal span {
-      font-family: 'Fraunces', serif;
-      font-weight: 700;
-      font-size: 18px;
-      color: var(--ink);
-      letter-spacing: 0.5px;
-    }
-    header h1 {
-      margin: 0;
-      font-size: 23px;
-      font-weight: 600;
-      letter-spacing: 0.2px;
-      color: #FBF7EC;
-    }
-    header .subtitle {
-      margin: 3px 0 0;
-      font-family: 'Fraunces', serif;
-      font-style: italic;
-      font-weight: 400;
-      font-size: 13.5px;
-      color: #D9EFC9;
-    }
-
-    /* ---------- FOLDER-TAB NAV ---------- */
-    nav {
-      display: flex;
-      max-width: 720px;
-      margin: 0 auto;
-      background: transparent;
-      gap: 4px;
-      padding: 0 10px;
-      position: sticky;
-      top: 0;
-      z-index: 10;
-      overflow-x: auto;
-    }
-    nav button {
-      flex: 1;
-      min-width: 76px;
-      padding: 11px 6px 10px;
-      border: 1px solid var(--line);
-      border-bottom: none;
-      background: #F0E9B0;
-      font-family: 'Inter', sans-serif;
-      font-size: 12.8px;
-      font-weight: 600;
-      color: var(--muted);
-      cursor: pointer;
-      border-radius: 9px 9px 0 0;
-      white-space: nowrap;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      transform: translateY(3px);
-      transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
-    }
-    nav button .tab-dot {
-      width: 7px; height: 7px;
-      border-radius: 50%;
-      flex-shrink: 0;
-      background: var(--dot, var(--muted));
-    }
-    nav button.active {
-      color: var(--ink);
-      background: var(--card);
-      border-color: var(--line);
-      transform: translateY(0);
-      box-shadow: 0 -2px 6px rgba(27,67,50,0.08);
-    }
-    nav button:not(.active):hover { background: #F3EDB8; }
-
-    main {
-      max-width: 720px;
-      margin: 0 auto;
-      padding: 18px 20px 20px;
-      background: var(--card);
-      border-left: 1px solid var(--line);
-      border-right: 1px solid var(--line);
-      min-height: 40vh;
-    }
-    .tab { display: none; animation: settle 0.28s ease; }
-    .tab.active { display: block; }
-    @keyframes settle {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-
-    /* ---------- CARDS ---------- */
-    .card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-top: 3px solid var(--ink-2);
-      border-radius: 4px 10px 10px 10px;
-      padding: 18px;
-      margin-bottom: 16px;
-      box-shadow: 0 1px 3px rgba(27, 67, 50, 0.08);
-    }
-    .card.accent-sage { border-top-color: var(--sage); }
-    .card.accent-gold { border-top-color: var(--gold); }
-    .card.accent-clay { border-top-color: var(--clay); }
-    .card.accent-teal { border-top-color: var(--teal); }
-    .card.accent-ink  { border-top-color: var(--ink-2); }
-    .card.accent-plum { border-top-color: var(--plum); }
-
-    .row { display: flex; gap: 10px; flex-wrap: wrap; }
-    .row > * { flex: 1; min-width: 120px; }
-
-    input, select {
-      width: 100%;
-      padding: 10px 12px;
-      border: 1px solid var(--line);
-      border-radius: 7px;
-      font-size: 14px;
-      font-family: 'Inter', sans-serif;
-      margin-bottom: 10px;
-      background: #FFFEF2;
-      color: var(--text);
-    }
-    input:focus, select:focus {
-      outline: none;
-      border-color: var(--gold);
-      box-shadow: 0 0 0 3px rgba(244, 180, 0, 0.22);
-    }
-    label { font-size: 12.5px; color: var(--muted); font-weight: 600; display: block; margin-bottom: 4px; }
-
-    button.btn {
-      padding: 10px 16px;
-      border: none;
-      border-radius: 7px;
-      background: var(--ink);
-      color: #FBF7EC;
-      font-weight: 600;
-      font-family: 'Inter', sans-serif;
-      cursor: pointer;
-      font-size: 14px;
-      transition: background 0.15s ease, transform 0.1s ease;
-    }
-    button.btn:hover { background: var(--ink-2); }
-    button.btn:active { transform: scale(0.98); }
-    button.btn.secondary {
-      background: transparent;
-      color: var(--ink);
-      border: 1.5px solid var(--line);
-    }
-    button.btn.secondary:hover { background: var(--gold-soft); border-color: var(--gold); }
-    button.btn.small { padding: 6px 11px; font-size: 12px; }
-    button.btn:disabled { opacity: 0.55; cursor: default; }
-
-    .list-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 11px 2px;
-      border-bottom: 1px dashed var(--line);
-      gap: 10px;
-    }
-    .list-item:last-child { border-bottom: none; }
-    .list-item .meta { font-size: 12px; color: var(--muted); }
-    .link { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--gold); font-size: 13px; }
-
-    .toggle-group { display: flex; gap: 6px; }
-    .toggle {
-      padding: 6px 13px;
-      border-radius: 20px;
-      border: 1.5px solid var(--line);
-      font-family: 'Inter', sans-serif;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      background: #FFFEF2;
-      color: var(--muted);
-      transition: all 0.15s ease;
-    }
-    .toggle.present.active { background: var(--sage-soft); border-color: var(--sage); color: var(--sage); }
-    .toggle.absent.active  { background: var(--clay-soft); border-color: var(--clay); color: var(--clay); }
-    .toggle.ab.active      { background: var(--gold-soft); border-color: var(--gold); color: #8F6A1D; }
-
-    .empty { color: var(--muted); font-size: 13px; text-align: center; padding: 22px 0; font-style: italic; }
-
-    .toast {
-      position: fixed;
-      bottom: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: var(--ink);
-      color: #FBF7EC;
-      padding: 10px 18px;
-      border-radius: 8px;
-      font-size: 13px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s;
-      max-width: 90%;
-      text-align: center;
-      z-index: 100;
-      border: 1px solid var(--gold);
-    }
-    .toast.show { opacity: 1; }
-    .toast.error { background: var(--clay); border-color: var(--clay); }
-
-    .spinner {
-      display: inline-block;
-      width: 14px; height: 14px;
-      border: 2px solid rgba(251,247,236,0.5);
-      border-top-color: #FBF7EC;
-      border-radius: 50%;
-      animation: spin 0.7s linear infinite;
-      vertical-align: -2px;
-      margin-right: 6px;
-    }
-    .spinner.dark {
-      border-color: rgba(27,67,50,0.25);
-      border-top-color: var(--ink);
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-
-    .quick-actions { display: flex; gap: 8px; margin-bottom: 12px; }
-    .quick-actions button { flex: 1; }
-
-    h3 {
-      margin: 0 0 12px 0;
-      font-size: 17px;
-      font-weight: 600;
-      color: var(--ink);
-    }
-
-    .wa-card { border-top-color: var(--teal); }
-    .wa-card h4 {
-      margin: 0 0 10px 0;
-      font-size: 15px;
-      font-weight: 600;
-      color: var(--ink);
-      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    }
-    .wa-textarea {
-      width: 100%;
-      min-height: 170px;
-      font-family: 'Inter', sans-serif;
-      font-size: 13.5px;
-      line-height: 1.6;
-      padding: 12px 13px;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      resize: vertical;
-      white-space: pre-wrap;
-      background: #FCFAE6;
-      color: var(--text);
-    }
-    .wa-badge { font-size: 11px; padding: 3px 10px; border-radius: 20px; font-weight: 700; }
-    .wa-badge.absent   { background: var(--clay-soft); color: var(--clay); }
-    .wa-badge.present  { background: var(--sage-soft); color: var(--sage); }
-    .wa-badge.unmarked { background: var(--gold-soft); color: #8F6A1D; }
-
-    /* Test marks tab */
-    .marks-input {
-      width: 72px;
-      flex: 0 0 auto;
-      margin: 0;
-      padding: 8px 8px;
-      text-align: center;
-    }
-    .marks-row-controls { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
-    select#testPrevSelect { margin-bottom: 10px; }
-
-    /* Multi-class (batch) checkboxes */
-    .check-group { margin-bottom: 10px; }
-    .check-item {
-      display: flex; align-items: center;
-      padding: 7px 10px; margin-bottom: 6px;
-      border: 1px solid var(--line); border-radius: 7px;
-      background: #FFFEF2; font-size: 13.5px; color: var(--text); cursor: pointer;
-    }
-    .check-item input { width: auto; margin: 0 8px 0 0; }
-    .batch-heading {
-      font-family: 'Fraunces', serif; font-weight: 600; font-size: 14px;
-      color: var(--ink-2); padding: 10px 2px 4px; border-bottom: 2px solid var(--gold-soft);
-    }
-
-    footer.foot {
-      text-align: center;
-      color: var(--muted);
-      font-size: 11.5px;
-      font-style: italic;
-      font-family: 'Fraunces', serif;
-      margin-top: 4px;
-      padding-bottom: 6px;
-    }
-    .voice-box { background: #f4f7f5; border: 1px solid #d5e0d9; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
-    .voice-status { font-size: 13px; margin: 6px 0; color: #334; font-weight: 600; }
-    .voice-current { font-size: 15px; font-weight: 700; color: var(--sage, #2e6f40); margin-bottom: 8px; }
-    .voice-controls { display: flex; gap: 8px; flex-wrap: wrap; }
-  </style>
-</head>
-<body>
-
-<!-- ==================== LOGIN SCREEN ==================== -->
-<div id="loginScreen">
-  <div class="login-card">
-    <div class="login-brand">
-      <div class="seal"><span>SA</span></div>
-      <h2>Synapse Academy</h2>
-      <p>Authorized Staff Login</p>
-    </div>
-
-    <div id="sessionChecking" class="session-checking">
-      <span class="spinner dark"></span>Checking session…
-    </div>
-
-    <form id="loginForm" style="display:none;" autocomplete="on">
-      <div id="loginError" class="login-error"></div>
-
-      <label for="loginUsername">Username</label>
-      <input type="text" id="loginUsername" placeholder="Enter your username" autocomplete="username" required>
-
-      <label for="loginPassword">Password</label>
-      <div class="password-wrap">
-        <input type="password" id="loginPassword" placeholder="Enter your password" autocomplete="current-password" required>
-        <button type="button" class="toggle-pass-btn" id="togglePassBtn">Show</button>
-      </div>
-
-      <button type="submit" class="btn" id="loginSubmitBtn" style="width:100%; margin-top:8px;">Sign In</button>
-    </form>
-  </div>
-</div>
-
-<!-- ==================== MAIN APP SHELL ==================== -->
-<div id="appShell" style="display:none;">
-  <header>
-    <div class="brand">
-      <div class="brand-left">
-        <div class="seal"><span>SA</span></div>
-        <div>
-          <h1>Synapse Academy</h1>
-          <p class="subtitle">Attendance &amp; Results Register</p>
-        </div>
-      </div>
-      <div class="user-bar">
-        <span class="user-pill" id="userBadge"></span>
-        <a class="header-action" id="manageUsersLink" href="#" target="_blank" style="display:none;">Users Sheet ↗</a>
-        <button type="button" class="header-action" id="logoutBtn">Logout</button>
-      </div>
-    </div>
-  </header>
-
-  <nav>
-    <button class="tab-btn active" data-tab="attendanceTab" style="--dot: var(--sage);"><span class="tab-dot"></span>Attendance</button>
-    <button class="tab-btn" data-tab="studentsTab" style="--dot: var(--gold);"><span class="tab-dot"></span>Students</button>
-    <button class="tab-btn" data-tab="classesTab" style="--dot: var(--ink-2);"><span class="tab-dot"></span>Classes</button>
-    <button class="tab-btn" data-tab="testsTab" style="--dot: var(--clay);"><span class="tab-dot"></span>Tests</button>
-    <button class="tab-btn" data-tab="reportsTab" style="--dot: var(--plum);"><span class="tab-dot"></span>Reports</button>
-    <button class="tab-btn" data-tab="whatsappTab" style="--dot: var(--teal);"><span class="tab-dot"></span>WhatsApp</button>
-  </nav>
-
-  <main>
-
-    <!-- ATTENDANCE TAB -->
-    <div id="attendanceTab" class="tab active">
-      <div class="card accent-sage">
-        <h3>Mark Attendance</h3>
-        <label>Class</label>
-        <select id="attClassSelect"></select>
-        <label>Date</label>
-        <input type="date" id="attDate">
-        <button class="btn secondary" id="loadAttendanceBtn" style="width:100%;">Load Class</button>
-      </div>
-
-      <div class="card accent-sage" id="attendanceListCard" style="display:none;">
-        <div class="voice-box" id="voiceAttendanceBox">
-          <div class="voice-current" id="voiceCurrentStudent">Voice Attendance: Ready</div>
-          <div class="voice-status" id="voiceStatus">Click Start Voice Attendance after loading a class.</div>
-          <div class="voice-controls">
-            <button class="btn small" type="button" id="startVoiceBtn">🎤 Start Voice Attendance</button>
-            <button class="btn secondary small" type="button" id="voiceSkipAbsentBtn" disabled>⏭️ Mark Absent / Skip</button>
-            <button class="btn secondary small" type="button" id="stopVoiceBtn" disabled>⏹️ Stop</button>
-          </div>
-        </div>
-        <div class="quick-actions">
-          <button class="btn secondary small" id="markAllPresentBtn">Mark All Present</button>
-          <button class="btn secondary small" id="markAllAbsentBtn">Mark All Absent</button>
-        </div>
-        <div id="attendanceList"></div>
-        <button class="btn" id="saveAttendanceBtn" style="width:100%; margin-top:12px;">Save Attendance</button>
-      </div>
-    </div>
-
-    <!-- STUDENTS TAB -->
-    <div id="studentsTab" class="tab">
-      <div class="card accent-gold">
-        <h3>Add Student</h3>
-        <label>Class</label>
-        <select id="stuClassSelect"></select>
-        <div class="row">
-          <div>
-            <label>Roll No</label>
-            <input type="text" id="stuRoll" placeholder="e.g. 12">
-          </div>
-          <div>
-            <label>Name</label>
-            <input type="text" id="stuName" placeholder="Full name">
-          </div>
-        </div>
-        <button class="btn" id="addStudentBtn" style="width:100%;">Add Student</button>
-      </div>
-
-      <div class="card accent-gold">
-        <h3>Students List</h3>
-        <div id="studentsList"><div class="empty">Select a class to view students.</div></div>
-      </div>
-    </div>
-
-    <!-- CLASSES TAB -->
-    <div id="classesTab" class="tab">
-      <div class="card accent-ink">
-        <h3>Add Class</h3>
-        <input type="text" id="newClassName" placeholder="e.g. Grade 12 Science">
-        <button class="btn" id="addClassBtn" style="width:100%;">Create Class</button>
-      </div>
-
-      <div class="card accent-ink">
-        <h3>Existing Classes</h3>
-        <div id="classesList"><div class="empty">No classes yet.</div></div>
-      </div>
-    </div>
-
-    <!-- TESTS TAB -->
-    <div id="testsTab" class="tab">
-      <div class="card accent-clay">
-        <h3>Enter Test Marks</h3>
-        <label>Class / Batches (tick one or more, e.g. both 10th batches)</label>
-        <div id="testClassChecks" class="check-group"></div>
-        <div class="row">
-          <div>
-            <label>Date of Test</label>
-            <input type="date" id="testDate">
-          </div>
-          <div>
-            <label>Total Marks</label>
-            <input type="number" id="testTotalMarks" min="1" placeholder="e.g. 55">
-          </div>
-        </div>
-        <div class="row">
-          <div>
-            <label>Subject</label>
-            <input type="text" id="testSubject" placeholder="e.g. BIOLOGY">
-          </div>
-          <div>
-            <label>Chapter / Topic</label>
-            <input type="text" id="testChapter" placeholder="e.g. UNIT 2 - Genetics">
-          </div>
-        </div>
-        <button class="btn secondary" id="loadTestClassBtn" style="width:100%;">Load Class</button>
-        <p style="font-size:11.5px; color:var(--muted); margin:8px 0 0;">
-          Tip: to edit a test you already saved, tick the same classes and enter the same date + subject + chapter, then tap "Load Class" — existing marks will be filled in.
-        </p>
-      </div>
-
-      <div class="card accent-clay" id="testMarksCard" style="display:none;">
-        <div class="quick-actions">
-          <button class="btn secondary small" id="clearAllAbsentBtn">Clear All "AB"</button>
-        </div>
-        <div id="testMarksList"></div>
-        <button class="btn" id="saveTestBtn" style="width:100%; margin-top:12px;">Save Marks &amp; Generate Message</button>
-      </div>
-
-      <div class="card wa-card" id="testMessageCard" style="display:none;">
-        <h4>Result Message</h4>
-        <textarea class="wa-textarea" id="testMessageArea" readonly></textarea>
-        <button class="btn secondary small" id="copyTestMessageBtn" style="margin-top:8px;">Copy Message</button>
-      </div>
-
-      <div class="card accent-clay">
-        <h3>Previous Tests</h3>
-        <label>Class / Batches</label>
-        <div id="testPrevClassChecks" class="check-group"></div>
-        <select id="testPrevSelect"><option value="">Select a class to see its tests</option></select>
-        <button class="btn secondary" id="viewPrevTestBtn" style="width:100%;">View / Copy Message</button>
-      </div>
-    </div>
-
-    <!-- REPORTS TAB -->
-    <div id="reportsTab" class="tab">
-      <div class="card accent-plum">
-        <h3>Student Performance Report</h3>
-        <label>Class</label>
-        <select id="reportClassSelect"></select>
-        <label>Student</label>
-        <select id="reportStudentSelect"><option value="">Select a class first</option></select>
-        <button class="btn" id="generateReportBtn" style="width:100%; margin-top:6px;">Generate PDF Report</button>
-        <p style="font-size:11.5px; color:var(--muted); margin:10px 0 0;">
-          The PDF includes every test result on record for this student, grouped by month, plus an attendance summary (days present / absent out of total days recorded).
-        </p>
-      </div>
-    </div>
-
-    <!-- WHATSAPP TAB -->
-    <div id="whatsappTab" class="tab">
-      <div class="card accent-teal">
-        <h3>Generate Attendance Messages</h3>
-        <label>Date</label>
-        <input type="date" id="waDate">
-        <button class="btn" id="generateWaBtn" style="width:100%;">Generate Messages</button>
-      </div>
-      <div id="waResults"></div>
-    </div>
-
-    <footer class="foot">Synapse Academy · Attendance &amp; Results Register</footer>
-
-  </main>
-</div>
-
-<div class="toast" id="toast"></div>
-
-<script>
-  const AUTH_STORAGE_KEY = 'synapse_academy_auth_token';
-  let authToken = '';
-  let currentUser = null;
-
-  let currentClasses = [];
-  let currentStudents = []; // for attendance tab
-  let attendanceStatus = {}; // rollNo -> 'Present' | 'Absent'
-
-  let testCurrentStudents = []; // for tests tab: [{ className, rollNo, name }]
-  let testMarksState = {}; // "className::rollNo" -> number | 'AB'
-  let prevTestsCache = []; // last getTestsForClasses() result for "Previous Tests"
-
-  // ---------- SAFE STORAGE HELPERS ----------
-  function getStoredToken() {
-    try { return localStorage.getItem(AUTH_STORAGE_KEY) || ''; } catch (e) { return authToken; }
-  }
-  function saveStoredToken(token) {
-    authToken = token || '';
+  if (savedId) {
     try {
-      if (token) localStorage.setItem(AUTH_STORAGE_KEY, token);
-      else localStorage.removeItem(AUTH_STORAGE_KEY);
+      const file = DriveApp.getFileById(savedId);
+      if (!file.isTrashed()) {
+        const existingSs = SpreadsheetApp.openById(savedId);
+        ensureUsersTab_(existingSs);
+        return existingSs;
+      }
+    } catch (e) {
+      // Sheet was deleted or inaccessible — recreate below
+    }
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    // Re-check inside lock
+    const recheckedId = props.getProperty(USERS_SHEET_ID_KEY);
+    if (recheckedId && recheckedId !== savedId) {
+      return SpreadsheetApp.openById(recheckedId);
+    }
+
+    const ss = SpreadsheetApp.create(USERS_SHEET_FILE_NAME);
+    const file = DriveApp.getFileById(ss.getId());
+    try {
+      getOrCreateFolder_().addFile(file);
+      DriveApp.getRootFolder().removeFile(file);
+    } catch (e) {
+      // Non-fatal — file still exists in Drive root
+    }
+
+    const sheet = ss.getSheets()[0];
+    sheet.setName(USERS_TAB_NAME);
+    setupUsersHeaderAndDefault_(sheet);
+
+    props.setProperty(USERS_SHEET_ID_KEY, ss.getId());
+    return ss;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function ensureUsersTab_(ss) {
+  let sheet = ss.getSheetByName(USERS_TAB_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(USERS_TAB_NAME);
+    setupUsersHeaderAndDefault_(sheet);
+  }
+  return sheet;
+}
+
+function setupUsersHeaderAndDefault_(sheet) {
+  sheet.getRange(1, 1, 1, 5).setValues([['Username', 'Password', 'Name', 'Role', 'Status']]);
+  sheet.setFrozenRows(1);
+  sheet.getRange('A1:E1').setFontWeight('bold');
+  sheet.setColumnWidth(1, 150);
+  sheet.setColumnWidth(2, 150);
+  sheet.setColumnWidth(3, 200);
+  sheet.setColumnWidth(4, 120);
+  sheet.setColumnWidth(5, 110);
+  // Default admin row — change password right after first login
+  sheet.appendRow(['admin', 'synapse123', 'Administrator', 'Admin', 'Active']);
+}
+
+/** Optional helper: run once from Apps Script editor to create & log your Users sheet URL. */
+function setupUsersSheet() {
+  const ss = getOrCreateUsersSpreadsheet_();
+  Logger.log('Authorized Users Sheet URL: ' + ss.getUrl());
+  return ss.getUrl();
+}
+
+/** Validates credentials against the Users sheet and returns a session token. */
+function loginUser(username, password) {
+  username = (username || '').toString().trim();
+  password = (password || '').toString();
+
+  if (!username || !password) {
+    return { ok: false, error: 'Please enter both username and password.' };
+  }
+
+  const ss = getOrCreateUsersSpreadsheet_();
+  const sheet = ss.getSheetByName(USERS_TAB_NAME);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return { ok: false, error: 'No users configured in the Users sheet.' };
+  }
+
+  const rows = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  const targetUser = username.toLowerCase();
+
+  for (let i = 0; i < rows.length; i++) {
+    const rowUser = String(rows[i][0] || '').trim();
+    const rowPass = String(rows[i][1] || '');
+    const rowName = String(rows[i][2] || rowUser).trim();
+    const rowRole = String(rows[i][3] || 'Staff').trim();
+    const rowStatus = String(rows[i][4] || 'Active').trim().toLowerCase();
+
+    if (rowUser.toLowerCase() === targetUser && rowPass === password) {
+      if (rowStatus !== 'active') {
+        return { ok: false, error: 'This account is disabled. Contact the administrator.' };
+      }
+
+      const token = Utilities.getUuid();
+      const user = { username: rowUser, name: rowName, role: rowRole };
+      CacheService.getScriptCache().put(
+        SESSION_PREFIX + token,
+        JSON.stringify(user),
+        SESSION_TTL_SECONDS
+      );
+
+      return {
+        ok: true,
+        token: token,
+        user: user,
+        usersSheetUrl: rowRole.toLowerCase() === 'admin' ? ss.getUrl() : ''
+      };
+    }
+  }
+
+  return { ok: false, error: 'Invalid username or password.' };
+}
+
+/** Checks if a stored session token is still valid and extends its expiry. */
+function verifySession(token) {
+  token = (token || '').toString().trim();
+  if (!token) return { valid: false, user: null };
+
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(SESSION_PREFIX + token);
+  if (!raw) return { valid: false, user: null };
+
+  cache.put(SESSION_PREFIX + token, raw, SESSION_TTL_SECONDS);
+  const user = JSON.parse(raw);
+  let usersSheetUrl = '';
+  if (user.role && user.role.toLowerCase() === 'admin') {
+    try {
+      usersSheetUrl = getOrCreateUsersSpreadsheet_().getUrl();
     } catch (e) {}
   }
+  return { valid: true, user: user, usersSheetUrl: usersSheetUrl };
+}
 
-  // ---------- AUTH UI & SERVER WRAPPER ----------
-  function showLoginScreen(errorMsg) {
-    document.getElementById('appShell').style.display = 'none';
-    document.getElementById('loginScreen').style.display = 'flex';
-    document.getElementById('sessionChecking').style.display = 'none';
-    document.getElementById('loginForm').style.display = 'block';
-    const errEl = document.getElementById('loginError');
-    if (errorMsg) {
-      errEl.textContent = errorMsg;
-      errEl.classList.add('show');
-    } else {
-      errEl.textContent = '';
-      errEl.classList.remove('show');
+/** Invalidates a session token on logout. */
+function logoutUser(token) {
+  token = (token || '').toString().trim();
+  if (token) {
+    CacheService.getScriptCache().remove(SESSION_PREFIX + token);
+  }
+  return { ok: true };
+}
+
+/** Internal guard — throws if token is missing or expired. */
+function requireAuth_(token) {
+  token = (token || '').toString().trim();
+  if (!token) {
+    throw new Error('AUTH_REQUIRED: Please log in to continue.');
+  }
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(SESSION_PREFIX + token);
+  if (!raw) {
+    throw new Error('AUTH_REQUIRED: Session expired. Please log in again.');
+  }
+  cache.put(SESSION_PREFIX + token, raw, SESSION_TTL_SECONDS);
+  return JSON.parse(raw);
+}
+
+function getAllowedActions_() {
+  return {
+    addClass: addClass,
+    getClassList: getClassList,
+    deleteClass: deleteClass,
+    deleteStudent: deleteStudent,
+    addStudent: addStudent,
+    getStudents: getStudents,
+    markAttendance: markAttendance,
+    getAttendanceForDate: getAttendanceForDate,
+    getAttendanceMonths: getAttendanceMonths,
+    recordTestMarks: recordTestMarks,
+    getMarksForTest: getMarksForTest,
+    getTestsForClass: getTestsForClass,
+    generateTestMessage: generateTestMessage,
+    getStudentsForClasses: getStudentsForClasses,
+    getMarksForTestMulti: getMarksForTestMulti,
+    recordTestMarksMulti: recordTestMarksMulti,
+    getTestsForClasses: getTestsForClasses,
+    generateCombinedTestMessage: generateCombinedTestMessage,
+    generatePerformanceReportPdf: generatePerformanceReportPdf,
+    getWhatsAppMessages: getWhatsAppMessages
+  };
+}
+
+/**
+ * Authenticated dispatcher for google.script.run calls from Index.html.
+ * Usage: google.script.run.runAuthorized(token, 'getClassList', [])
+ */
+function runAuthorized(token, fn, args) {
+  requireAuth_(token);
+  const allowed = getAllowedActions_();
+  if (!allowed[fn]) throw new Error('Unknown function: ' + fn);
+  return allowed[fn].apply(null, Array.isArray(args) ? args : []);
+}
+
+// ---------------------------------------------------------------------
+// DATE & HEADER HELPERS
+// ---------------------------------------------------------------------
+// Parses a 'yyyy-mm-dd' string (what <input type="date"> always sends) into parts.
+// This never depends on the browser's locale.
+function parseIsoDate_(isoDate) {
+  const parts = (isoDate || '').trim().split('-');
+  if (parts.length !== 3) throw new Error('Invalid date: ' + isoDate);
+  const year = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10); // 1-12
+  const day = parseInt(parts[2], 10);
+  if (!year || !month || !day || month < 1 || month > 12) {
+    throw new Error('Invalid date: ' + isoDate);
+  }
+  return { year: year, month: month, day: day };
+}
+
+// Builds the "dd-Mon-yyyy" text used as the attendance column header.
+function formatDisplayDate_(isoDate) {
+  const d = parseIsoDate_(isoDate);
+  return String(d.day).padStart(2, '0') + '-' + MONTH_NAMES_[d.month - 1] + '-' + d.year;
+}
+
+// Builds a "25 August 2026" style date, used in the attendance WhatsApp message.
+function formatFullDate_(isoDate) {
+  const d = parseIsoDate_(isoDate);
+  return d.day + ' ' + FULL_MONTH_NAMES_[d.month - 1] + ' ' + d.year;
+}
+
+// Builds a "06/09/2026" style date, used in the test-result WhatsApp message.
+function formatSlashDate_(isoDate) {
+  const d = parseIsoDate_(isoDate);
+  return String(d.day).padStart(2, '0') + '/' + String(d.month).padStart(2, '0') + '/' + d.year;
+}
+
+// Builds "dd/mm" — used for exam dates on the performance report PDF.
+function formatDdMm_(isoDate) {
+  const d = parseIsoDate_(isoDate);
+  return String(d.day).padStart(2, '0') + '/' + String(d.month).padStart(2, '0');
+}
+
+// Builds the monthly attendance sheet name, e.g. "Attendance - Sep 2026".
+function getMonthSheetNameFromIso_(isoDate) {
+  const d = parseIsoDate_(isoDate);
+  return ATTENDANCE_SHEET_PREFIX + MONTH_NAMES_[d.month - 1] + ' ' + d.year;
+}
+
+// Builds the monthly test-marks sheet name, e.g. "Tests - Sep 2026".
+function getTestMonthSheetNameFromIso_(isoDate) {
+  const d = parseIsoDate_(isoDate);
+  return TEST_SHEET_PREFIX + MONTH_NAMES_[d.month - 1] + ' ' + d.year;
+}
+
+// Safely turns a header cell's value back into "dd-Mon-yyyy" text, even if
+// Sheets silently auto-converted it into a real Date object.
+function headerToDisplayString_(headerValue) {
+  if (Object.prototype.toString.call(headerValue) === '[object Date]') {
+    return String(headerValue.getDate()).padStart(2, '0') + '-' +
+      MONTH_NAMES_[headerValue.getMonth()] + '-' + headerValue.getFullYear();
+  }
+  return String(headerValue).trim();
+}
+
+// Builds a test column header, e.g. "BIOLOGY (UNIT 2) - 06-Sep-2026 - 55M".
+function buildTestHeader_(subject, isoDate, totalMarks) {
+  return subject.trim() + ' - ' + formatDisplayDate_(isoDate) + ' - ' + totalMarks + 'M';
+}
+
+// Parses a test column header back into { subject, displayDate, isoDate, totalMarks }.
+// Returns null if the header doesn't match the expected pattern.
+function parseTestHeader_(headerValue) {
+  const headerStr = headerToDisplayString_(headerValue);
+  const m = headerStr.match(/^(.*) - (\d{2})-([A-Za-z]{3})-(\d{4}) - (\d+)M$/);
+  if (!m) return null;
+  const monthIdx = MONTH_NAMES_.findIndex(function (mn) { return mn.toLowerCase() === m[3].toLowerCase(); });
+  if (monthIdx === -1) return null;
+  return {
+    subject: m[1].trim(),
+    displayDate: m[2] + '-' + m[3] + '-' + m[4],
+    isoDate: m[4] + '-' + String(monthIdx + 1).padStart(2, '0') + '-' + m[2],
+    totalMarks: parseInt(m[5], 10)
+  };
+}
+
+// Splits the combined "SUBJECT (CHAPTER)" string (built by the front end)
+// back into its two parts, e.g. for the performance report table.
+function splitSubjectChapter_(combined) {
+  const m = combined.match(/^(.*?)\s*\(([^)]*)\)\s*$/);
+  if (m) return { subject: m[1].trim(), chapter: m[2].trim() };
+  return { subject: combined.trim(), chapter: '' };
+}
+
+// Formats a fraction (0-100) as "NN.N%".
+function formatPercent_(n) {
+  return (Math.round(n * 10) / 10).toFixed(1) + '%';
+}
+
+// ---------------------------------------------------------------------
+// INTERNAL HELPERS
+// ---------------------------------------------------------------------
+function getClassMap_() {
+  const raw = PropertiesService.getScriptProperties().getProperty(CLASS_MAP_KEY);
+  return raw ? JSON.parse(raw) : [];
+}
+
+function saveClassMap_(map) {
+  PropertiesService.getScriptProperties().setProperty(CLASS_MAP_KEY, JSON.stringify(map));
+}
+
+function findClass_(map, className) {
+  const target = (className || '').trim().toLowerCase();
+  return map.find(function (c) { return c.name.toLowerCase() === target; });
+}
+
+function getOrCreateFolder_() {
+  const folders = DriveApp.getFoldersByName(FOLDER_NAME);
+  if (folders.hasNext()) return folders.next();
+  return DriveApp.createFolder(FOLDER_NAME);
+}
+
+function getClassOrThrow_(map, className) {
+  const cls = findClass_(map, className);
+  if (!cls) throw new Error('Class "' + className + '" was not found. It may have been renamed or deleted.');
+  return cls;
+}
+
+function getAllAttendanceSheets_(ss) {
+  return ss.getSheets().filter(function (s) {
+    return s.getName().indexOf(ATTENDANCE_SHEET_PREFIX) === 0;
+  });
+}
+
+function getAllTestSheets_(ss) {
+  return ss.getSheets().filter(function (s) {
+    return s.getName().indexOf(TEST_SHEET_PREFIX) === 0;
+  });
+}
+
+// Returns every roster-tracking sheet (attendance AND test sheets) so
+// addStudent/deleteStudent can keep both kinds in sync with "Students".
+function getAllDataSheets_(ss) {
+  return getAllAttendanceSheets_(ss).concat(getAllTestSheets_(ss));
+}
+
+// Sorts monthly sheets ("Attendance - Mon YYYY" / "Tests - Mon YYYY")
+// into chronological order, regardless of the order they were created in.
+function sortMonthSheets_(sheets, prefix) {
+  return sheets.slice().sort(function (a, b) {
+    const pa = parseMonthSheetName_(a.getName(), prefix);
+    const pb = parseMonthSheetName_(b.getName(), prefix);
+    if (pa.year !== pb.year) return pa.year - pb.year;
+    return pa.monthIndex - pb.monthIndex;
+  });
+}
+
+// Extracts { monthIndex, year } from a "<prefix>Mon YYYY" sheet name.
+function parseMonthSheetName_(sheetName, prefix) {
+  const label = sheetName.substring(prefix.length).trim().split(' ');
+  const monthIndex = MONTH_NAMES_.findIndex(function (mn) { return mn === label[0]; });
+  return { monthIndex: monthIndex, year: parseInt(label[1], 10) };
+}
+
+// Returns the 1-based row number of a roll number within a roster sheet,
+// or -1 if the roll number isn't present.
+function findStudentRow_(sheet, rollNo) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return -1;
+  const rolls = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (let i = 0; i < rolls.length; i++) {
+    if (String(rolls[i][0]).trim() === String(rollNo).trim()) return i + 2;
+  }
+  return -1;
+}
+
+// Gets (or lazily creates) the monthly attendance sheet for the given date.
+function getOrCreateMonthSheet_(ss, isoDate) {
+  const sheetName = getMonthSheetNameFromIso_(isoDate);
+  let sheet = ss.getSheetByName(sheetName);
+  if (sheet) return sheet;
+
+  sheet = ss.insertSheet(sheetName);
+  sheet.getRange(1, 1, 1, 2).setValues([['RollNo', 'Name']]);
+  sheet.setFrozenRows(1);
+  sheet.setFrozenColumns(2);
+  sheet.getRange('A1:B1').setFontWeight('bold');
+  sheet.setColumnWidth(1, 80);
+  sheet.setColumnWidth(2, 200);
+
+  const studentsSheet = ss.getSheetByName('Students');
+  const lastRow = studentsSheet.getLastRow();
+  if (lastRow > 1) {
+    const data = studentsSheet.getRange(2, 1, lastRow - 1, 2).getValues()
+      .filter(function (r) { return r[0] !== '' && r[0] !== null; });
+    if (data.length) {
+      sheet.getRange(2, 1, data.length, 2).setValues(data);
     }
-    document.getElementById('loginPassword').value = '';
-    document.getElementById('loginUsername').focus();
   }
+  return sheet;
+}
 
-  function showAppShell(user, usersSheetUrl) {
-    currentUser = user;
-    document.getElementById('loginScreen').style.display = 'none';
-    document.getElementById('appShell').style.display = 'block';
-    document.getElementById('userBadge').innerHTML =
-      '<strong>' + escapeHtml(user.name || user.username) + '</strong> · ' + escapeHtml(user.role || 'Staff');
+// Gets (or lazily creates) the monthly test-marks sheet for the given date.
+function getOrCreateTestMonthSheet_(ss, isoDate) {
+  const sheetName = getTestMonthSheetNameFromIso_(isoDate);
+  let sheet = ss.getSheetByName(sheetName);
+  if (sheet) return sheet;
 
-    const sheetLink = document.getElementById('manageUsersLink');
-    if (usersSheetUrl) {
-      sheetLink.href = usersSheetUrl;
-      sheetLink.style.display = 'inline-block';
-    } else {
-      sheetLink.style.display = 'none';
+  sheet = ss.insertSheet(sheetName);
+  sheet.getRange(1, 1, 1, 2).setValues([['RollNo', 'Name']]);
+  sheet.setFrozenRows(1);
+  sheet.setFrozenColumns(2);
+  sheet.getRange('A1:B1').setFontWeight('bold');
+  sheet.setColumnWidth(1, 80);
+  sheet.setColumnWidth(2, 200);
+
+  const studentsSheet = ss.getSheetByName('Students');
+  const lastRow = studentsSheet.getLastRow();
+  if (lastRow > 1) {
+    const data = studentsSheet.getRange(2, 1, lastRow - 1, 2).getValues()
+      .filter(function (r) { return r[0] !== '' && r[0] !== null; });
+    if (data.length) {
+      sheet.getRange(2, 1, data.length, 2).setValues(data);
     }
-
-    refreshClassList();
   }
+  return sheet;
+}
 
-  function resetAppData() {
-    currentClasses = [];
-    currentStudents = [];
-    attendanceStatus = {};
-    testCurrentStudents = [];
-    testMarksState = {};
-    prevTestsCache = [];
-    document.getElementById('attendanceListCard').style.display = 'none';
-    document.getElementById('testMarksCard').style.display = 'none';
-    document.getElementById('testMessageCard').style.display = 'none';
-    document.getElementById('waResults').innerHTML = '';
-  }
+// ---------------------------------------------------------------------
+// WEB APP ENTRY POINT
+// ---------------------------------------------------------------------
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Synapse Academy - Attendance Manager')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
 
-  /**
-   * Routes every authenticated backend call through Code.gs's runAuthorized().
-   * Automatically signs out if the server reports an expired/missing session.
-   */
-  function callServer(fn, args, onSuccess, onFailure) {
-    google.script.run
-      .withSuccessHandler(function (res) {
-        if (onSuccess) onSuccess(res);
-      })
-      .withFailureHandler(function (err) {
-        const msg = (err && err.message) ? err.message : String(err);
-        if (msg.indexOf('AUTH_REQUIRED:') !== -1) {
-          saveStoredToken('');
-          currentUser = null;
-          resetAppData();
-          const cleanMsg = msg.replace(/^.*AUTH_REQUIRED:\s*/, '') || 'Session expired. Please log in again.';
-          showLoginScreen(cleanMsg);
-          toast(cleanMsg, true);
-          return;
-        }
-        if (onFailure) onFailure(err);
-        else toast(msg, true);
-      })
-      .runAuthorized(authToken, fn, args || []);
-  }
+// ---------------------------------------------------------------------
+// CLASS MANAGEMENT
+// ---------------------------------------------------------------------
+function addClass(className) {
+  className = (className || '').trim();
+  if (!className) throw new Error('Class name cannot be empty.');
+  if (className.length > 80) throw new Error('Class name is too long.');
 
-  // Show/hide password toggle
-  document.getElementById('togglePassBtn').addEventListener('click', function () {
-    const passInput = document.getElementById('loginPassword');
-    const isHidden = passInput.type === 'password';
-    passInput.type = isHidden ? 'text' : 'password';
-    this.textContent = isHidden ? 'Hide' : 'Show';
-  });
-
-  // Login form submit
-  document.getElementById('loginForm').addEventListener('submit', function (e) {
-    e.preventDefault();
-    const username = document.getElementById('loginUsername').value.trim();
-    const password = document.getElementById('loginPassword').value;
-    const errEl = document.getElementById('loginError');
-    const btn = document.getElementById('loginSubmitBtn');
-
-    errEl.classList.remove('show');
-    if (!username || !password) {
-      errEl.textContent = 'Please enter both username and password.';
-      errEl.classList.add('show');
-      return;
-    }
-
-    setBtnLoading(btn, true, 'Signing In…');
-    google.script.run
-      .withSuccessHandler(function (res) {
-        setBtnLoading(btn, false, 'Sign In');
-        if (!res || !res.ok) {
-          errEl.textContent = (res && res.error) ? res.error : 'Invalid username or password.';
-          errEl.classList.add('show');
-          return;
-        }
-        saveStoredToken(res.token);
-        showAppShell(res.user, res.usersSheetUrl);
-        toast('Welcome, ' + (res.user.name || res.user.username) + '!');
-      })
-      .withFailureHandler(function (err) {
-        setBtnLoading(btn, false, 'Sign In');
-        errEl.textContent = (err && err.message) ? err.message : String(err);
-        errEl.classList.add('show');
-      })
-      .loginUser(username, password);
-  });
-
-  // Logout button
-  document.getElementById('logoutBtn').addEventListener('click', function () {
-    const tokenToClear = authToken;
-    saveStoredToken('');
-    currentUser = null;
-    resetAppData();
-    showLoginScreen('');
-    toast('Logged out.');
-    if (tokenToClear) {
-      google.script.run.logoutUser(tokenToClear);
-    }
-  });
-
-  // Boot: verify saved session before showing the app
-  function initAuth() {
-    const saved = getStoredToken();
-    if (!saved) {
-      showLoginScreen('');
-      return;
-    }
-    authToken = saved;
-    google.script.run
-      .withSuccessHandler(function (res) {
-        if (res && res.valid && res.user) {
-          showAppShell(res.user, res.usersSheetUrl);
-        } else {
-          saveStoredToken('');
-          showLoginScreen('');
-        }
-      })
-      .withFailureHandler(function () {
-        saveStoredToken('');
-        showLoginScreen('');
-      })
-      .verifySession(saved);
-  }
-
-  // ---------- UTIL ----------
-  function toast(msg, isError) {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = 'toast show' + (isError ? ' error' : '');
-    setTimeout(function () { t.className = 'toast'; }, 3000);
-  }
-
-  function setBtnLoading(btn, loading, label) {
-    btn.disabled = loading;
-    btn.innerHTML = loading ? '<span class="spinner"></span>' + label : label;
-  }
-
-  function isoToDisplay(iso) {
-    if (!iso) return '';
-    const parts = iso.split('-'); // yyyy-mm-dd
-    const d = new Date(parts[0], parts[1] - 1, parts[2]);
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = d.toLocaleString('default', { month: 'short' });
-    return dd + '-' + mm + '-' + parts[0];
-  }
-
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  function getCombinedTestSubject() {
-    const subject = document.getElementById('testSubject').value.trim();
-    const chapter = document.getElementById('testChapter').value.trim();
-    return chapter ? (subject + ' (' + chapter + ')') : subject;
-  }
-
-  function downloadBase64Pdf(base64, filename) {
-    const byteChars = atob(base64);
-    const byteNumbers = new Array(byteChars.length);
-    for (let i = 0; i < byteChars.length; i++) byteNumbers[i] = byteChars.charCodeAt(i);
-    const byteArray = new Uint8Array(byteNumbers);
-    const blob = new Blob([byteArray], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-  }
-
-  function getCheckedClasses(containerId) {
-    return Array.prototype.slice
-      .call(document.querySelectorAll('#' + containerId + ' input:checked'))
-      .map(function (cb) { return cb.value; });
-  }
-
-  function populateClassChecks() {
-    ['testClassChecks', 'testPrevClassChecks'].forEach(function (id) {
-      const el = document.getElementById(id);
-      const prev = getCheckedClasses(id);
-      el.innerHTML = '';
-      if (!currentClasses.length) {
-        el.innerHTML = '<div class="empty">No classes yet — add one first</div>';
-        return;
-      }
-      currentClasses.forEach(function (c) {
-        const lbl = document.createElement('label');
-        lbl.className = 'check-item';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.value = c.name;
-        cb.checked = prev.indexOf(c.name) !== -1;
-        lbl.appendChild(cb);
-        lbl.appendChild(document.createTextNode(c.name));
-        el.appendChild(lbl);
-      });
-    });
-  }
-
-  // ---------- NAV ----------
-  document.querySelectorAll('.tab-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
-      document.querySelectorAll('.tab').forEach(function (t) { t.classList.remove('active'); });
-      btn.classList.add('active');
-      document.getElementById(btn.dataset.tab).classList.add('active');
-      if (btn.dataset.tab === 'testsTab') {
-        if (currentClasses.length) {
-          populateClassChecks();
-        } else {
-          refreshClassList();
-        }
-      }
-    });
-  });
-
-  // ---------- INIT ----------
-  function refreshClassList() {
-    callServer(
-      'getClassList',
-      [],
-      function (classes) {
-        currentClasses = classes;
-        populateClassSelects();
-        populateClassChecks();
-        renderClassesList();
-      },
-      function (err) { toast(err.message || String(err), true); }
-    );
-  }
-
-  function populateClassSelects() {
-    ['attClassSelect', 'stuClassSelect', 'reportClassSelect'].forEach(function (id) {
-      const sel = document.getElementById(id);
-      const prev = sel.value;
-      sel.innerHTML = '';
-      if (!currentClasses.length) {
-        sel.innerHTML = '<option value="">No classes yet — add one first</option>';
-        return;
-      }
-      currentClasses.forEach(function (c) {
-        const opt = document.createElement('option');
-        opt.value = c.name;
-        opt.textContent = c.name;
-        sel.appendChild(opt);
-      });
-      if (prev) sel.value = prev;
-    });
-  }
-
-  document.getElementById('attDate').value = new Date().toISOString().slice(0, 10);
-  document.getElementById('waDate').value = new Date().toISOString().slice(0, 10);
-  document.getElementById('testDate').value = new Date().toISOString().slice(0, 10);
-
-  // ---------- CLASSES TAB ----------
-  document.getElementById('addClassBtn').addEventListener('click', function () {
-    const name = document.getElementById('newClassName').value.trim();
-    if (!name) { toast('Enter a class name.', true); return; }
-    const btn = this;
-    setBtnLoading(btn, true, 'Create Class');
-    callServer(
-      'addClass',
-      [name],
-      function () {
-        setBtnLoading(btn, false, 'Create Class');
-        document.getElementById('newClassName').value = '';
-        toast('Class "' + name + '" created.');
-        refreshClassList();
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Create Class');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  function renderClassesList() {
-    const el = document.getElementById('classesList');
-    if (!currentClasses.length) {
-      el.innerHTML = '<div class="empty">No classes yet.</div>';
-      return;
-    }
-    el.innerHTML = '';
-    currentClasses.forEach(function (c) {
-      const div = document.createElement('div');
-      div.className = 'list-item';
-      div.innerHTML =
-        '<div><strong>' + escapeHtml(c.name) + '</strong><br>' +
-        '<a class="link" href="' + c.sheetUrl + '" target="_blank">Open Google Sheet ↗</a></div>' +
-        '<button class="btn secondary small" data-name="' + escapeHtml(c.name) + '">Remove</button>';
-      div.querySelector('button').addEventListener('click', function () {
-        if (!confirm('Remove "' + c.name + '" from the app? The Google Sheet itself will NOT be deleted.')) return;
-        callServer(
-          'deleteClass',
-          [c.name],
-          function () { toast('Class removed.'); refreshClassList(); },
-          function (err) { toast(err.message || String(err), true); }
-        );
-      });
-      el.appendChild(div);
-    });
-  }
-
-  // ---------- STUDENTS TAB ----------
-  document.getElementById('stuClassSelect').addEventListener('change', loadStudentsList);
-
-  function loadStudentsList() {
-    const className = document.getElementById('stuClassSelect').value;
-    const el = document.getElementById('studentsList');
-    if (!className) { el.innerHTML = '<div class="empty">Select a class to view students.</div>'; return; }
-    el.innerHTML = '<div class="empty">Loading…</div>';
-    callServer(
-      'getStudents',
-      [className],
-      function (students) {
-        if (!students.length) { el.innerHTML = '<div class="empty">No students added yet.</div>'; return; }
-        el.innerHTML = '';
-        students.forEach(function (s) {
-          const div = document.createElement('div');
-          div.className = 'list-item';
-          div.innerHTML =
-            '<div>Roll <strong>' + escapeHtml(s.rollNo) + '</strong> — ' + escapeHtml(s.name) + '</div>' +
-            '<button class="btn secondary small" data-roll="' + escapeHtml(s.rollNo) + '">Remove</button>';
-          div.querySelector('button').addEventListener('click', function () {
-            if (!confirm('Remove ' + s.name + ' (Roll ' + s.rollNo + ')?')) return;
-            callServer(
-              'deleteStudent',
-              [className, s.rollNo],
-              function () { toast('Student removed.'); loadStudentsList(); },
-              function (err) { toast(err.message || String(err), true); }
-            );
-          });
-          el.appendChild(div);
-        });
-      },
-      function (err) {
-        el.innerHTML = '<div class="empty">Error loading students.</div>';
-        toast(err.message || String(err), true);
-      }
-    );
-  }
-
-  document.getElementById('addStudentBtn').addEventListener('click', function () {
-    const className = document.getElementById('stuClassSelect').value;
-    const roll = document.getElementById('stuRoll').value.trim();
-    const name = document.getElementById('stuName').value.trim();
-    if (!className) { toast('Select a class first.', true); return; }
-    if (!roll || !name) { toast('Enter roll number and name.', true); return; }
-    const btn = this;
-    setBtnLoading(btn, true, 'Add Student');
-    callServer(
-      'addStudent',
-      [className, roll, name],
-      function () {
-        setBtnLoading(btn, false, 'Add Student');
-        document.getElementById('stuRoll').value = '';
-        document.getElementById('stuName').value = '';
-        toast('Student added.');
-        loadStudentsList();
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Add Student');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  // ---------- ATTENDANCE TAB ----------
-  document.getElementById('loadAttendanceBtn').addEventListener('click', function () {
-    const className = document.getElementById('attClassSelect').value;
-    const isoDate = document.getElementById('attDate').value;
-    if (!className) { toast('Select a class first.', true); return; }
-    if (!isoDate) { toast('Pick a date first.', true); return; }
-    const displayDate = isoToDisplay(isoDate);
-
-    const btn = this;
-    setBtnLoading(btn, true, 'Load Class');
-
-    callServer(
-      'getStudents',
-      [className],
-      function (students) {
-        currentStudents = students;
-        if (!students.length) {
-          setBtnLoading(btn, false, 'Load Class');
-          toast('No students in this class yet.', true);
-          document.getElementById('attendanceListCard').style.display = 'none';
-          return;
-        }
-        callServer(
-          'getAttendanceForDate',
-          [className, isoDate],
-          function (existing) {
-            setBtnLoading(btn, false, 'Load Class');
-            attendanceStatus = {};
-            students.forEach(function (s) {
-              attendanceStatus[s.rollNo] = existing[s.rollNo] || 'Present';
-            });
-            renderAttendanceList(displayDate);
-          },
-          function () {
-            setBtnLoading(btn, false, 'Load Class');
-            attendanceStatus = {};
-            students.forEach(function (s) { attendanceStatus[s.rollNo] = 'Present'; });
-            renderAttendanceList(displayDate);
-          }
-        );
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Load Class');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  function renderAttendanceList(displayDate) {
-    document.getElementById('attendanceListCard').style.display = 'block';
-    const el = document.getElementById('attendanceList');
-    el.innerHTML = '';
-    currentStudents.forEach(function (s) {
-      const div = document.createElement('div');
-      div.className = 'list-item';
-      const status = attendanceStatus[s.rollNo] || 'Present';
-      div.innerHTML =
-        '<div>Roll <strong>' + escapeHtml(s.rollNo) + '</strong> — ' + escapeHtml(s.name) + '</div>' +
-        '<div class="toggle-group" data-roll="' + escapeHtml(s.rollNo) + '">' +
-          '<button type="button" class="toggle present ' + (status === 'Present' ? 'active' : '') + '">P</button>' +
-          '<button type="button" class="toggle absent ' + (status === 'Absent' ? 'active' : '') + '">A</button>' +
-        '</div>';
-      const group = div.querySelector('.toggle-group');
-      group.querySelector('.present').addEventListener('click', function () {
-        attendanceStatus[s.rollNo] = 'Present';
-        group.querySelector('.present').classList.add('active');
-        group.querySelector('.absent').classList.remove('active');
-      });
-      group.querySelector('.absent').addEventListener('click', function () {
-        attendanceStatus[s.rollNo] = 'Absent';
-        group.querySelector('.absent').classList.add('active');
-        group.querySelector('.present').classList.remove('active');
-      });
-      el.appendChild(div);
-    });
-  }
-
-  document.getElementById('markAllPresentBtn').addEventListener('click', function () {
-    currentStudents.forEach(function (s) { attendanceStatus[s.rollNo] = 'Present'; });
-    renderAttendanceList();
-  });
-  document.getElementById('markAllAbsentBtn').addEventListener('click', function () {
-    currentStudents.forEach(function (s) { attendanceStatus[s.rollNo] = 'Absent'; });
-    renderAttendanceList();
-  });
-
-  // --------- VOICE ATTENDANCE ---------
-  (function setupVoiceAttendance() {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    const startBtn = document.getElementById('startVoiceBtn');
-    const skipAbsentBtn = document.getElementById('voiceSkipAbsentBtn');
-    const stopBtn = document.getElementById('stopVoiceBtn');
-    const statusEl = document.getElementById('voiceStatus');
-    const currentEl = document.getElementById('voiceCurrentStudent');
-
-    let voiceActive = false;
-    let voiceIdx = 0;
-    let recognition = null;
-
-    function setControls(running) {
-      startBtn.disabled = running;
-      skipAbsentBtn.disabled = !running;
-      stopBtn.disabled = !running;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const map = getClassMap_();
+    if (findClass_(map, className)) {
+      throw new Error('A class named "' + className + '" already exists.');
     }
 
-    function stopVoice(msg) {
-      voiceActive = false;
-      if (recognition) {
-        try { recognition.onend = null; recognition.stop(); } catch (e) {}
-        recognition = null;
-      }
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-      setControls(false);
-      currentEl.textContent = 'Voice Attendance: Stopped';
-      statusEl.textContent = msg || 'Stopped.';
-    }
+    const ss = SpreadsheetApp.create(className + ' - Attendance');
+    const file = DriveApp.getFileById(ss.getId());
 
-    function markAndAdvance(status) {
-      if (!voiceActive || voiceIdx >= currentStudents.length) return;
-      const student = currentStudents[voiceIdx];
-      attendanceStatus[student.rollNo] = status;
-      renderAttendanceList();
-      statusEl.textContent = 'Marked ' + student.name + ' as ' + status + '.';
-      voiceIdx++;
-      callNextStudent();
-    }
-
-    function listenForResponse() {
-      if (!voiceActive) return;
-      if (!SpeechRecognition) {
-        statusEl.textContent = 'SpeechRecognition not supported in this browser. Use Mark Absent / Skip.';
-        return;
-      }
-      recognition = new SpeechRecognition();
-      recognition.lang = 'en-IN';
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 3;
-
-      recognition.onresult = function (event) {
-        if (!voiceActive) return;
-        const transcript = Array.from(event.results[0])
-          .map(function (r) { return r.transcript.toLowerCase().trim(); })
-          .join(' ');
-        statusEl.textContent = 'Heard: "' + transcript + '"';
-        if (/\b(present|yes|here|yeah|yep)\b/.test(transcript)) {
-          markAndAdvance('Present');
-        } else if (/\b(absent|no|not here)\b/.test(transcript)) {
-          markAndAdvance('Absent');
-        } else {
-          statusEl.textContent = 'Heard "' + transcript + '" — say "present" or "absent" (or use Mark Absent / Skip).';
-          listenForResponse();
-        }
-      };
-
-      recognition.onerror = function (e) {
-        if (!voiceActive) return;
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          stopVoice('Microphone permission denied.');
-          return;
-        }
-        statusEl.textContent = 'Listening retry (' + e.error + ')...';
-        setTimeout(function () { if (voiceActive) listenForResponse(); }, 400);
-      };
-
-      try { recognition.start(); } catch (e) {}
-    }
-
-    function callNextStudent() {
-      if (!voiceActive) return;
-      if (voiceIdx >= currentStudents.length) {
-        stopVoice('All students called! Review and click Save Attendance.');
-        toast('Voice attendance complete!');
-        return;
-      }
-      const student = currentStudents[voiceIdx];
-      currentEl.textContent = 'Calling (' + (voiceIdx + 1) + '/' + currentStudents.length + '): ' + student.name + ' (Roll ' + student.rollNo + ')';
-      statusEl.textContent = 'Speaking name...';
-
-      if ('speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(student.name);
-        utter.lang = 'en-IN';
-        utter.onend = function () {
-          if (!voiceActive) return;
-          statusEl.textContent = 'Listening for "present" or "absent"...';
-          listenForResponse();
-        };
-        window.speechSynthesis.speak(utter);
-      } else {
-        statusEl.textContent = 'Listening for "present" or "absent"...';
-        listenForResponse();
-      }
-    }
-
-    startBtn.addEventListener('click', function () {
-      if (!currentStudents || !currentStudents.length) {
-        toast('Load a class first!', true);
-        return;
-      }
-      voiceActive = true;
-      voiceIdx = 0;
-      setControls(true);
-      callNextStudent();
-    });
-
-    skipAbsentBtn.addEventListener('click', function () { markAndAdvance('Absent'); });
-    stopBtn.addEventListener('click', function () { stopVoice('Stopped by user.'); });
-  })();
-
-  document.getElementById('saveAttendanceBtn').addEventListener('click', function () {
-    const className = document.getElementById('attClassSelect').value;
-    const isoDate = document.getElementById('attDate').value;
-    if (!className || !isoDate || !currentStudents.length) return;
-
-    const records = currentStudents.map(function (s) {
-      return { rollNo: s.rollNo, status: attendanceStatus[s.rollNo] || 'Present' };
-    });
-
-    const btn = this;
-    setBtnLoading(btn, true, 'Save Attendance');
-    callServer(
-      'markAttendance',
-      [className, isoDate, records],
-      function (res) {
-        setBtnLoading(btn, false, 'Save Attendance');
-        toast('Attendance saved for ' + res.date + ' (' + res.marked + ' students).');
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Save Attendance');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  // ---------- TESTS TAB (multi-class) ----------
-  function testKey(s) { return s.className + '::' + s.rollNo; }
-
-  document.getElementById('loadTestClassBtn').addEventListener('click', function () {
-    const classNames = getCheckedClasses('testClassChecks');
-    const isoDate = document.getElementById('testDate').value;
-    const subject = getCombinedTestSubject();
-    const totalMarksInput = document.getElementById('testTotalMarks');
-
-    if (!classNames.length) { toast('Tick at least one class.', true); return; }
-    if (!isoDate) { toast('Pick a date first.', true); return; }
-    if (!subject) { toast('Enter a subject first.', true); return; }
-
-    const btn = this;
-    setBtnLoading(btn, true, 'Load Class');
-    document.getElementById('testMessageCard').style.display = 'none';
-
-    callServer(
-      'getStudentsForClasses',
-      [classNames],
-      function (students) {
-        testCurrentStudents = students;
-        if (!students.length) {
-          setBtnLoading(btn, false, 'Load Class');
-          toast('No students in the selected classes yet.', true);
-          document.getElementById('testMarksCard').style.display = 'none';
-          return;
-        }
-        callServer(
-          'getMarksForTestMulti',
-          [classNames, isoDate, subject],
-          function (existing) {
-            setBtnLoading(btn, false, 'Load Class');
-            testMarksState = {};
-            students.forEach(function (s) {
-              const k = testKey(s);
-              testMarksState[k] = (existing.marks && existing.marks[k] !== undefined) ? existing.marks[k] : '';
-            });
-            if (existing.totalMarks) {
-              totalMarksInput.value = existing.totalMarks;
-              toast('Existing marks for this test were loaded.');
-            }
-            renderTestMarksList();
-          },
-          function () {
-            setBtnLoading(btn, false, 'Load Class');
-            testMarksState = {};
-            students.forEach(function (s) { testMarksState[testKey(s)] = ''; });
-            renderTestMarksList();
-          }
-        );
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Load Class');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  function renderTestMarksList() {
-    document.getElementById('testMarksCard').style.display = 'block';
-    const el = document.getElementById('testMarksList');
-    el.innerHTML = '';
-    let lastClass = null;
-    testCurrentStudents.forEach(function (s) {
-      if (s.className !== lastClass) {
-        lastClass = s.className;
-        const h = document.createElement('div');
-        h.className = 'batch-heading';
-        h.textContent = s.className;
-        el.appendChild(h);
-      }
-      const k = testKey(s);
-      const div = document.createElement('div');
-      div.className = 'list-item';
-      const val = testMarksState[k];
-      const isAbsent = String(val).toUpperCase() === 'AB';
-      const numVal = isAbsent ? '' : (val === undefined ? '' : val);
-
-      div.innerHTML =
-        '<div>Roll <strong>' + escapeHtml(s.rollNo) + '</strong> — ' + escapeHtml(s.name) + '</div>' +
-        '<div class="marks-row-controls">' +
-          '<input type="number" class="marks-input" min="0" placeholder="marks" value="' + escapeHtml(numVal) + '" ' + (isAbsent ? 'disabled' : '') + '>' +
-          '<button type="button" class="toggle ab ' + (isAbsent ? 'active' : '') + '">AB</button>' +
-        '</div>';
-
-      const input = div.querySelector('.marks-input');
-      const abBtn = div.querySelector('.ab');
-
-      input.addEventListener('input', function () { testMarksState[k] = input.value; });
-      abBtn.addEventListener('click', function () {
-        const nowAbsent = !abBtn.classList.contains('active');
-        abBtn.classList.toggle('active', nowAbsent);
-        input.disabled = nowAbsent;
-        if (nowAbsent) { testMarksState[k] = 'AB'; input.value = ''; }
-        else { testMarksState[k] = ''; }
-      });
-      el.appendChild(div);
-    });
-  }
-
-  document.getElementById('clearAllAbsentBtn').addEventListener('click', function () {
-    testCurrentStudents.forEach(function (s) {
-      const k = testKey(s);
-      if (String(testMarksState[k]).toUpperCase() === 'AB') testMarksState[k] = '';
-    });
-    renderTestMarksList();
-  });
-
-  document.getElementById('saveTestBtn').addEventListener('click', function () {
-    const classNames = getCheckedClasses('testClassChecks');
-    const isoDate = document.getElementById('testDate').value;
-    const subject = getCombinedTestSubject();
-    const totalMarks = document.getElementById('testTotalMarks').value;
-
-    if (!classNames.length || !isoDate || !subject) { toast('Fill in class, date and subject.', true); return; }
-    if (!totalMarks || Number(totalMarks) <= 0) { toast('Enter the total marks for the test.', true); return; }
-    if (!testCurrentStudents.length) return;
-
-    const records = testCurrentStudents.map(function (s) {
-      return { className: s.className, rollNo: s.rollNo, marks: testMarksState[testKey(s)] };
-    });
-
-    const btn = this;
-    setBtnLoading(btn, true, 'Save Marks & Generate Message');
-    callServer(
-      'recordTestMarksMulti',
-      [classNames, isoDate, subject, totalMarks, records],
-      function (res) {
-        toast('Marks saved for ' + res.subject + ' (' + res.marked + ' students).');
-        callServer(
-          'generateCombinedTestMessage',
-          [classNames, isoDate, subject],
-          function (msgRes) {
-            setBtnLoading(btn, false, 'Save Marks & Generate Message');
-            showTestMessage(msgRes.message);
-          },
-          function (err) {
-            setBtnLoading(btn, false, 'Save Marks & Generate Message');
-            toast(err.message || String(err), true);
-          }
-        );
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Save Marks & Generate Message');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  function showTestMessage(message) {
-    document.getElementById('testMessageCard').style.display = 'block';
-    document.getElementById('testMessageArea').value = message;
-  }
-
-  document.getElementById('copyTestMessageBtn').addEventListener('click', function () {
-    copyTextareaEl(document.getElementById('testMessageArea'), this);
-  });
-
-  // ---------- Previous Tests (multi-class) ----------
-  document.getElementById('testPrevClassChecks').addEventListener('change', function () {
-    const classNames = getCheckedClasses('testPrevClassChecks');
-    const sel = document.getElementById('testPrevSelect');
-    if (!classNames.length) {
-      sel.innerHTML = '<option value="">Select a class to see its tests</option>';
-      return;
-    }
-    sel.innerHTML = '<option value="">Loading…</option>';
-    callServer(
-      'getTestsForClasses',
-      [classNames],
-      function (tests) {
-        prevTestsCache = tests;
-        if (!tests.length) {
-          sel.innerHTML = '<option value="">No tests saved yet for these classes</option>';
-          return;
-        }
-        sel.innerHTML = '';
-        tests.forEach(function (t, idx) {
-          const opt = document.createElement('option');
-          opt.value = String(idx);
-          opt.textContent = t.subject + ' — ' + t.displayDate + ' (' + t.totalMarks + ' marks)';
-          sel.appendChild(opt);
-        });
-      },
-      function (err) {
-        sel.innerHTML = '<option value="">Error loading tests</option>';
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  document.getElementById('viewPrevTestBtn').addEventListener('click', function () {
-    const classNames = getCheckedClasses('testPrevClassChecks');
-    const idx = document.getElementById('testPrevSelect').value;
-    if (!classNames.length || idx === '') { toast('Select a class and a test first.', true); return; }
-    const t = prevTestsCache[Number(idx)];
-    if (!t) { toast('Select a test first.', true); return; }
-
-    const btn = this;
-    setBtnLoading(btn, true, 'View / Copy Message');
-    callServer(
-      'generateCombinedTestMessage',
-      [classNames, t.isoDate, t.subject],
-      function (msgRes) {
-        setBtnLoading(btn, false, 'View / Copy Message');
-        showTestMessage(msgRes.message);
-        document.getElementById('testMessageCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'View / Copy Message');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  // ---------- REPORTS TAB ----------
-  document.getElementById('reportClassSelect').addEventListener('change', function () {
-    const className = this.value;
-    const sel = document.getElementById('reportStudentSelect');
-    if (!className) {
-      sel.innerHTML = '<option value="">Select a class first</option>';
-      return;
-    }
-    sel.innerHTML = '<option value="">Loading…</option>';
-    callServer(
-      'getStudents',
-      [className],
-      function (students) {
-        if (!students.length) {
-          sel.innerHTML = '<option value="">No students in this class yet</option>';
-          return;
-        }
-        sel.innerHTML = '';
-        students.forEach(function (s) {
-          const opt = document.createElement('option');
-          opt.value = s.rollNo;
-          opt.textContent = 'Roll ' + s.rollNo + ' — ' + s.name;
-          sel.appendChild(opt);
-        });
-      },
-      function (err) {
-        sel.innerHTML = '<option value="">Error loading students</option>';
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  document.getElementById('generateReportBtn').addEventListener('click', function () {
-    const className = document.getElementById('reportClassSelect').value;
-    const rollNo = document.getElementById('reportStudentSelect').value;
-    if (!className) { toast('Select a class first.', true); return; }
-    if (!rollNo) { toast('Select a student first.', true); return; }
-
-    const btn = this;
-    setBtnLoading(btn, true, 'Generate PDF Report');
-    callServer(
-      'generatePerformanceReportPdf',
-      [className, rollNo],
-      function (res) {
-        setBtnLoading(btn, false, 'Generate PDF Report');
-        downloadBase64Pdf(res.base64, res.fileName);
-        toast('Report downloaded: ' + res.fileName);
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Generate PDF Report');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  // ---------- WHATSAPP TAB ----------
-  document.getElementById('generateWaBtn').addEventListener('click', function () {
-    const isoDate = document.getElementById('waDate').value;
-    if (!isoDate) { toast('Pick a date first.', true); return; }
-    const btn = this;
-    setBtnLoading(btn, true, 'Generate Messages');
-    callServer(
-      'getWhatsAppMessages',
-      [isoDate],
-      function (results) {
-        setBtnLoading(btn, false, 'Generate Messages');
-        renderWaResults(results);
-      },
-      function (err) {
-        setBtnLoading(btn, false, 'Generate Messages');
-        toast(err.message || String(err), true);
-      }
-    );
-  });
-
-  function renderWaResults(results) {
-    const el = document.getElementById('waResults');
-    el.innerHTML = '';
-    if (!results.length) {
-      el.innerHTML = '<div class="card"><div class="empty">No classes found. Add a class first.</div></div>';
-      return;
-    }
-    results.forEach(function (r, idx) {
-      const card = document.createElement('div');
-      card.className = 'card wa-card';
-
-      let badgeClass = 'unmarked';
-      let badgeText = 'Not marked';
-      if (r.marked) {
-        badgeClass = r.absentCount > 0 ? 'absent' : 'present';
-        badgeText = r.absentCount > 0 ? (r.absentCount + ' absent') : 'All present';
-      }
-
-      const taId = 'waMsg_' + idx;
-      card.innerHTML =
-        '<h4>' + escapeHtml(r.className) + ' <span class="wa-badge ' + badgeClass + '">' + badgeText + '</span></h4>' +
-        '<textarea class="wa-textarea" id="' + taId + '" readonly>' + escapeHtml(r.message) + '</textarea>' +
-        '<button class="btn secondary small" style="margin-top:8px;" data-target="' + taId + '">Copy Message</button>';
-
-      card.querySelector('button').addEventListener('click', function () {
-        copyTextarea(taId, this);
-      });
-
-      el.appendChild(card);
-    });
-  }
-
-  function copyTextarea(id, btn) {
-    copyTextareaEl(document.getElementById(id), btn);
-  }
-
-  function copyTextareaEl(ta, btn) {
-    ta.focus();
-    ta.select();
-    ta.setSelectionRange(0, 999999);
-
-    let copied = false;
     try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(ta.value);
-        copied = true;
-      }
-    } catch (e) { copied = false; }
-
-    if (!copied) {
-      try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
+      getOrCreateFolder_().addFile(file);
+      DriveApp.getRootFolder().removeFile(file);
+    } catch (e) {
+      // Non-fatal — file still exists and is usable even if it stays in root
     }
 
-    const original = btn.textContent;
-    btn.textContent = copied ? 'Copied ✓' : 'Select & copy manually';
-    setTimeout(function () { btn.textContent = original; }, 1500);
+    const studentsSheet = ss.getSheets()[0];
+    studentsSheet.setName('Students');
+    studentsSheet.getRange(1, 1, 1, 2).setValues([['RollNo', 'Name']]);
+    studentsSheet.setFrozenRows(1);
+    studentsSheet.getRange('A1:B1').setFontWeight('bold');
+    studentsSheet.setColumnWidth(1, 80);
+    studentsSheet.setColumnWidth(2, 200);
+
+    const entry = { name: className, sheetId: ss.getId(), sheetUrl: ss.getUrl() };
+    map.push(entry);
+    saveClassMap_(map);
+
+    return entry;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getClassList() {
+  return getClassMap_().sort(function (a, b) { return a.name.localeCompare(b.name); });
+}
+
+function deleteClass(className) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const map = getClassMap_();
+    const idx = map.findIndex(function (c) { return c.name.toLowerCase() === className.trim().toLowerCase(); });
+    if (idx === -1) throw new Error('Class not found.');
+    const removed = map.splice(idx, 1)[0];
+    saveClassMap_(map);
+    return removed;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------------
+// STUDENT MANAGEMENT
+// ---------------------------------------------------------------------
+function addStudent(className, rollNo, name) {
+  rollNo = (rollNo || '').toString().trim();
+  name = (name || '').toString().trim();
+  if (!rollNo || !name) throw new Error('Roll number and name are both required.');
+  if (rollNo.length > 20) throw new Error('Roll number is too long.');
+
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.openById(cls.sheetId);
+    const studentsSheet = ss.getSheetByName('Students');
+    const lastRow = studentsSheet.getLastRow();
+
+    if (lastRow > 1) {
+      const existingRolls = studentsSheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = 0; i < existingRolls.length; i++) {
+        if (String(existingRolls[i][0]).trim() === rollNo) {
+          throw new Error('Roll number ' + rollNo + ' already exists in ' + className + '.');
+        }
+      }
+    }
+
+    studentsSheet.appendRow([rollNo, name]);
+
+    getAllDataSheets_(ss).forEach(function (sheet) {
+      sheet.appendRow([rollNo, name]);
+    });
+
+    return { rollNo: rollNo, name: name };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getStudents(className) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const studentsSheet = ss.getSheetByName('Students');
+  const lastRow = studentsSheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  const data = studentsSheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  return data
+    .filter(function (r) { return r[0] !== '' && r[0] !== null; })
+    .map(function (r) { return { rollNo: String(r[0]), name: String(r[1]) }; })
+    .sort(function (a, b) {
+      const na = parseFloat(a.rollNo), nb = parseFloat(b.rollNo);
+      if (!isNaN(na) && !isNaN(nb)) return na - nb;
+      return a.rollNo.localeCompare(b.rollNo);
+    });
+}
+
+function deleteStudent(className, rollNo) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  rollNo = String(rollNo).trim();
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.openById(cls.sheetId);
+    const sheetsToClean = [ss.getSheetByName('Students')].concat(getAllDataSheets_(ss));
+
+    sheetsToClean.forEach(function (sheet) {
+      if (!sheet) return;
+      const lastRow = sheet.getLastRow();
+      if (lastRow < 2) return;
+      const rolls = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+      for (let i = rolls.length - 1; i >= 0; i--) {
+        if (String(rolls[i][0]).trim() === rollNo) {
+          sheet.deleteRow(i + 2);
+          break;
+        }
+      }
+    });
+    return true;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// ---------------------------------------------------------------------
+// ATTENDANCE
+// ---------------------------------------------------------------------
+function markAttendance(className, isoDate, records) {
+  isoDate = (isoDate || '').trim();
+  if (!isoDate) throw new Error('Date is required.');
+  if (!records || !records.length) throw new Error('No attendance records were provided.');
+
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  const displayDate = formatDisplayDate_(isoDate);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.openById(cls.sheetId);
+    const sheet = getOrCreateMonthSheet_(ss, isoDate);
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+
+    if (lastRow < 2) throw new Error('No students found in this class yet. Add students first.');
+
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+
+    let dateCol = -1;
+    for (let c = 2; c < headers.length; c++) {
+      if (headerToDisplayString_(headers[c]) === displayDate) { dateCol = c + 1; break; }
+    }
+    if (dateCol === -1) {
+      dateCol = lastCol + 1;
+      sheet.getRange(1, dateCol).setNumberFormat('@').setValue(displayDate).setFontWeight('bold');
+    }
+
+    const rollColumn = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    const rowByRoll = {};
+    rollColumn.forEach(function (r, i) { rowByRoll[String(r[0]).trim()] = i + 2; });
+
+    const statusValues = [];
+    for (let r = 2; r <= lastRow; r++) statusValues.push(['']);
+
+    let marked = 0;
+    records.forEach(function (rec) {
+      const row = rowByRoll[String(rec.rollNo).trim()];
+      if (row) {
+        statusValues[row - 2][0] = rec.status === 'Present' ? 'P' : 'A';
+        marked++;
+      }
+    });
+
+    sheet.getRange(2, dateCol, lastRow - 1, 1).setValues(statusValues);
+    sheet.autoResizeColumn(dateCol);
+
+    return { date: displayDate, marked: marked, sheet: sheet.getName() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getAttendanceForDate(className, isoDate) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  isoDate = (isoDate || '').trim();
+  const displayDate = formatDisplayDate_(isoDate);
+
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const sheetName = getMonthSheetNameFromIso_(isoDate);
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return {};
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 3) return {};
+
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  let dateCol = -1;
+  for (let c = 2; c < headers.length; c++) {
+    if (headerToDisplayString_(headers[c]) === displayDate) { dateCol = c + 1; break; }
+  }
+  if (dateCol === -1) return {};
+
+  const rolls = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const statuses = sheet.getRange(2, dateCol, lastRow - 1, 1).getValues();
+
+  const result = {};
+  for (let i = 0; i < rolls.length; i++) {
+    const roll = String(rolls[i][0]).trim();
+    if (!roll) continue;
+    const s = statuses[i][0];
+    result[roll] = s === 'P' ? 'Present' : (s === 'A' ? 'Absent' : '');
+  }
+  return result;
+}
+
+function getAttendanceMonths(className) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  return getAllAttendanceSheets_(ss)
+    .map(function (s) { return s.getName().replace(ATTENDANCE_SHEET_PREFIX, ''); })
+    .reverse();
+}
+
+// ---------------------------------------------------------------------
+// TEST MARKS
+// ---------------------------------------------------------------------
+function recordTestMarks(className, isoDate, subject, totalMarks, records) {
+  isoDate = (isoDate || '').trim();
+  subject = (subject || '').trim();
+  totalMarks = parseInt(totalMarks, 10);
+
+  if (!isoDate) throw new Error('Date is required.');
+  if (!subject) throw new Error('Subject is required.');
+  if (!totalMarks || totalMarks <= 0) throw new Error('Total marks must be a positive number.');
+  if (!records || !records.length) throw new Error('No marks were provided.');
+
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const ss = SpreadsheetApp.openById(cls.sheetId);
+    const sheet = getOrCreateTestMonthSheet_(ss, isoDate);
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+
+    if (lastRow < 2) throw new Error('No students found in this class yet. Add students first.');
+
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    const targetKey = subject.toLowerCase() + '|' + formatDisplayDate_(isoDate);
+
+    let testCol = -1;
+    for (let c = 2; c < headers.length; c++) {
+      const parsed = parseTestHeader_(headers[c]);
+      if (parsed && (parsed.subject.toLowerCase() + '|' + parsed.displayDate) === targetKey) {
+        testCol = c + 1;
+        break;
+      }
+    }
+    if (testCol === -1) testCol = lastCol + 1;
+
+    const headerText = buildTestHeader_(subject, isoDate, totalMarks);
+    sheet.getRange(1, testCol).setNumberFormat('@').setValue(headerText).setFontWeight('bold');
+
+    const rollColumn = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    const rowByRoll = {};
+    rollColumn.forEach(function (r, i) { rowByRoll[String(r[0]).trim()] = i + 2; });
+
+    const marksValues = [];
+    for (let r = 2; r <= lastRow; r++) marksValues.push(['']);
+
+    let marked = 0;
+    records.forEach(function (rec) {
+      const row = rowByRoll[String(rec.rollNo).trim()];
+      if (!row) return;
+      let val = rec.marks;
+      if (typeof val === 'string' && val.trim().toUpperCase() === 'AB') {
+        val = 'AB';
+      } else {
+        const n = parseFloat(val);
+        val = isNaN(n) ? '' : n;
+      }
+      if (val !== '') {
+        marksValues[row - 2][0] = val;
+        marked++;
+      }
+    });
+
+    sheet.getRange(2, testCol, lastRow - 1, 1).setValues(marksValues);
+    sheet.autoResizeColumn(testCol);
+
+    return {
+      sheetName: sheet.getName(),
+      columnIndex: testCol,
+      subject: subject,
+      displayDate: formatDisplayDate_(isoDate),
+      totalMarks: totalMarks,
+      marked: marked
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getMarksForTest(className, isoDate, subject) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  isoDate = (isoDate || '').trim();
+  subject = (subject || '').trim();
+
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const sheetName = getTestMonthSheetNameFromIso_(isoDate);
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return { marks: {}, totalMarks: null };
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 3) return { marks: {}, totalMarks: null };
+
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const targetKey = subject.toLowerCase() + '|' + formatDisplayDate_(isoDate);
+
+  let testCol = -1;
+  let totalMarks = null;
+  for (let c = 2; c < headers.length; c++) {
+    const parsed = parseTestHeader_(headers[c]);
+    if (parsed && (parsed.subject.toLowerCase() + '|' + parsed.displayDate) === targetKey) {
+      testCol = c + 1;
+      totalMarks = parsed.totalMarks;
+      break;
+    }
+  }
+  if (testCol === -1) return { marks: {}, totalMarks: null };
+
+  const rolls = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  const marksVals = sheet.getRange(2, testCol, lastRow - 1, 1).getValues();
+
+  const result = {};
+  for (let i = 0; i < rolls.length; i++) {
+    const roll = String(rolls[i][0]).trim();
+    if (!roll) continue;
+    result[roll] = marksVals[i][0];
+  }
+  return { marks: result, totalMarks: totalMarks };
+}
+
+function getTestsForClass(className) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const sheets = getAllTestSheets_(ss);
+
+  const tests = [];
+  sheets.forEach(function (sheet) {
+    const lastCol = sheet.getLastColumn();
+    if (lastCol < 3) return;
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    for (let c = 2; c < headers.length; c++) {
+      const parsed = parseTestHeader_(headers[c]);
+      if (parsed) {
+        tests.push({
+          sheetName: sheet.getName(),
+          columnIndex: c + 1,
+          subject: parsed.subject,
+          displayDate: parsed.displayDate,
+          isoDate: parsed.isoDate,
+          totalMarks: parsed.totalMarks
+        });
+      }
+    }
+  });
+
+  return tests.reverse();
+}
+
+function generateTestMessage(className, sheetName, columnIndex) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) throw new Error('That test could not be found (sheet missing).');
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  columnIndex = parseInt(columnIndex, 10);
+  if (lastRow < 2 || columnIndex < 3 || columnIndex > lastCol) {
+    throw new Error('That test could not be found.');
   }
 
-  // Boot with authentication check
-  initAuth();
-</script>
+  const headerValue = sheet.getRange(1, columnIndex).getValue();
+  const parsed = parseTestHeader_(headerValue);
+  if (!parsed) throw new Error("That test's column header could not be read.");
 
-</body>
-</html>
+  const names = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
+  const marksVals = sheet.getRange(2, columnIndex, lastRow - 1, 1).getValues();
+
+  const rows = [];
+  let highest = -Infinity;
+  for (let i = 0; i < names.length; i++) {
+    const name = String(names[i][0]).trim();
+    if (!name) continue;
+    const raw = marksVals[i][0];
+    let display, numeric = null;
+    if (raw === '' || raw === null || raw === undefined) {
+      display = '--';
+    } else if (String(raw).trim().toUpperCase() === '*ABSENT*') {
+      display = '*ABSENT*';
+    } else {
+      numeric = parseFloat(raw);
+      display = isNaN(numeric) ? String(raw) : numeric;
+      if (!isNaN(numeric) && numeric > highest) highest = numeric;
+    }
+    rows.push({ name: name, display: display, numeric: numeric });
+  }
+
+  const lines = rows.map(function (r, i) {
+    let marksText = String(r.display);
+    if (r.numeric !== null && r.numeric === highest) marksText += '**';
+    return (i + 1) + ') ' + r.name + ': ' + marksText;
+  });
+
+  const message =
+    '*RESULT DECLARATION*\n' +
+    'DATE: ' + formatSlashDate_(parsed.isoDate) + '\n\n' +
+    'SUBJECT: ' + parsed.subject.toUpperCase() + ' *(' + parsed.totalMarks + ' MARKS)*\n\n' +
+    lines.join('\n');
+
+  return {
+    message: message,
+    subject: parsed.subject,
+    displayDate: parsed.displayDate,
+    totalMarks: parsed.totalMarks,
+    studentCount: rows.length
+  };
+}
+
+// ---------------------------------------------------------------------
+// MULTI-CLASS (COMBINED BATCH) TESTS
+// ---------------------------------------------------------------------
+function getStudentsForClasses(classNames) {
+  if (!classNames || !classNames.length) throw new Error('Select at least one class.');
+  const out = [];
+  classNames.forEach(function (cn) {
+    getStudents(cn).forEach(function (s) {
+      out.push({ className: cn, rollNo: s.rollNo, name: s.name });
+    });
+  });
+  return out;
+}
+
+function getMarksForTestMulti(classNames, isoDate, subject) {
+  const marks = {};
+  let totalMarks = null;
+  classNames.forEach(function (cn) {
+    const res = getMarksForTest(cn, isoDate, subject);
+    if (res.totalMarks && !totalMarks) totalMarks = res.totalMarks;
+    Object.keys(res.marks).forEach(function (roll) {
+      marks[cn + '::' + roll] = res.marks[roll];
+    });
+  });
+  return { marks: marks, totalMarks: totalMarks };
+}
+
+function recordTestMarksMulti(classNames, isoDate, subject, totalMarks, records) {
+  if (!records || !records.length) throw new Error('No marks were provided.');
+  let marked = 0;
+  classNames.forEach(function (cn) {
+    const recs = records
+      .filter(function (r) { return r.className === cn; })
+      .map(function (r) { return { rollNo: r.rollNo, marks: r.marks }; });
+    if (!recs.length) return;
+    const res = recordTestMarks(cn, isoDate, subject, totalMarks, recs);
+    marked += res.marked;
+  });
+  return { subject: subject, marked: marked };
+}
+
+function getTestsForClasses(classNames) {
+  const seen = {};
+  const tests = [];
+  classNames.forEach(function (cn) {
+    getTestsForClass(cn).forEach(function (t) {
+      const key = t.subject.toLowerCase() + '|' + t.isoDate;
+      if (seen[key]) return;
+      seen[key] = true;
+      tests.push({
+        subject: t.subject,
+        displayDate: t.displayDate,
+        isoDate: t.isoDate,
+        totalMarks: t.totalMarks
+      });
+    });
+  });
+  tests.sort(function (a, b) { return b.isoDate.localeCompare(a.isoDate); });
+  return tests;
+}
+
+function generateCombinedTestMessage(classNames, isoDate, subject) {
+  isoDate = (isoDate || '').trim();
+  subject = (subject || '').trim();
+  const targetKey = subject.toLowerCase() + '|' + formatDisplayDate_(isoDate);
+
+  const rows = [];
+  let highest = -Infinity;
+  let totalMarks = null;
+
+  classNames.forEach(function (cn) {
+    const cls = getClassOrThrow_(getClassMap_(), cn);
+    const ss = SpreadsheetApp.openById(cls.sheetId);
+    const sheet = ss.getSheetByName(getTestMonthSheetNameFromIso_(isoDate));
+
+    let testCol = -1;
+    let source = ss.getSheetByName('Students');
+    if (sheet && sheet.getLastColumn() >= 3) {
+      const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+      for (let c = 2; c < headers.length; c++) {
+        const p = parseTestHeader_(headers[c]);
+        if (p && (p.subject.toLowerCase() + '|' + p.displayDate) === targetKey) {
+          testCol = c + 1;
+          if (!totalMarks) totalMarks = p.totalMarks;
+          break;
+        }
+      }
+      if (testCol !== -1) source = sheet;
+    }
+
+    const lastRow = source.getLastRow();
+    if (lastRow < 2) return;
+    const names = source.getRange(2, 2, lastRow - 1, 1).getValues();
+    const marksVals = testCol !== -1
+      ? source.getRange(2, testCol, lastRow - 1, 1).getValues()
+      : null;
+
+    for (let i = 0; i < names.length; i++) {
+      const name = String(names[i][0]).trim();
+      if (!name) continue;
+      const raw = marksVals ? marksVals[i][0] : '';
+      let display, numeric = null;
+      if (raw === '' || raw === null || raw === undefined) {
+        display = '--';
+      } else if (String(raw).trim().toUpperCase() === 'AB') {
+        display = 'AB';
+      } else {
+        numeric = parseFloat(raw);
+        display = isNaN(numeric) ? String(raw) : numeric;
+        if (!isNaN(numeric) && numeric > highest) highest = numeric;
+      }
+      rows.push({ name: name, display: display, numeric: numeric });
+    }
+  });
+
+  if (!totalMarks) throw new Error('That test could not be found in the selected classes.');
+
+  const lines = rows.map(function (r, i) {
+    let marksText = String(r.display);
+    if (r.numeric !== null && r.numeric === highest) marksText += '**';
+    return (i + 1) + ') ' + r.name + ': ' + marksText;
+  });
+
+  const message =
+    '*RESULT DECLARATION*\n' +
+    'DATE: ' + formatSlashDate_(isoDate) + '\n\n' +
+    'SUBJECT: ' + subject.toUpperCase() + ' *(' + totalMarks + ' MARKS)*\n\n' +
+    lines.join('\n');
+
+  return { message: message, studentCount: rows.length, totalMarks: totalMarks };
+}
+
+// ---------------------------------------------------------------------
+// STUDENT PERFORMANCE REPORT (PDF)
+// ---------------------------------------------------------------------
+function collectTestResultsForStudent_(ss, rollNo) {
+  const testSheets = sortMonthSheets_(getAllTestSheets_(ss), TEST_SHEET_PREFIX);
+  const months = [];
+
+  testSheets.forEach(function (sheet) {
+    const lastCol = sheet.getLastColumn();
+    if (lastCol < 3) return;
+
+    const row = findStudentRow_(sheet, rollNo);
+    const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    const monthInfo = parseMonthSheetName_(sheet.getName(), TEST_SHEET_PREFIX);
+    const exams = [];
+
+    for (let c = 2; c < headers.length; c++) {
+      const parsed = parseTestHeader_(headers[c]);
+      if (!parsed) continue;
+      const split = splitSubjectChapter_(parsed.subject);
+
+      const rawMark = row !== -1 ? sheet.getRange(row, c + 1).getValue() : '';
+
+      let obtained = 0;
+      let display = '--';
+      let isAbsent = false;
+      if (rawMark !== '' && rawMark !== null && rawMark !== undefined) {
+        if (String(rawMark).trim().toUpperCase() === 'AB') {
+          isAbsent = true;
+          display = 'AB';
+        } else {
+          const n = parseFloat(rawMark);
+          if (!isNaN(n)) { obtained = n; display = n; }
+        }
+      }
+
+      exams.push({
+        isoDate: parsed.isoDate,
+        subject: split.subject,
+        chapter: split.chapter,
+        totalMarks: parsed.totalMarks,
+        obtained: obtained,
+        display: display,
+        isAbsent: isAbsent
+      });
+    }
+
+    exams.sort(function (a, b) { return a.isoDate.localeCompare(b.isoDate); });
+
+    if (exams.length) {
+      const totalObtained = exams.reduce(function (sum, e) { return sum + e.obtained; }, 0);
+      const totalMax = exams.reduce(function (sum, e) { return sum + e.totalMarks; }, 0);
+      months.push({
+        label: FULL_MONTH_NAMES_[monthInfo.monthIndex] + ' ' + monthInfo.year,
+        exams: exams,
+        totalObtained: totalObtained,
+        totalMax: totalMax,
+        percentage: totalMax > 0 ? (totalObtained / totalMax * 100) : 0
+      });
+    }
+  });
+
+  return months;
+}
+
+function collectAttendanceForStudent_(ss, rollNo) {
+  const attSheets = sortMonthSheets_(getAllAttendanceSheets_(ss), ATTENDANCE_SHEET_PREFIX);
+  let present = 0;
+  let absent = 0;
+
+  attSheets.forEach(function (sheet) {
+    const row = findStudentRow_(sheet, rollNo);
+    const lastCol = sheet.getLastColumn();
+    if (row === -1 || lastCol < 3) return;
+
+    const values = sheet.getRange(row, 3, 1, lastCol - 2).getValues()[0];
+    values.forEach(function (v) {
+      const s = String(v).trim().toUpperCase();
+      if (s === 'P') present++;
+      else if (s === 'A') absent++;
+    });
+  });
+
+  const total = present + absent;
+  return {
+    present: present,
+    absent: absent,
+    total: total,
+    percentage: total > 0 ? (present / total * 100) : 0
+  };
+}
+
+function boldTableRow_(row) {
+  for (let i = 0; i < row.getNumCells(); i++) {
+    row.getCell(i).editAsText().setBold(true);
+  }
+}
+
+function getAcademicSessionLabel_() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const startYear = now.getMonth() >= 3 ? y : y - 1;
+  return startYear + '-' + String((startYear + 1) % 100).padStart(2, '0');
+}
+
+function generatePerformanceReportPdf(className, rollNo) {
+  const map = getClassMap_();
+  const cls = getClassOrThrow_(map, className);
+  rollNo = String(rollNo).trim();
+  if (!rollNo) throw new Error('Select a student first.');
+
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const studentsSheet = ss.getSheetByName('Students');
+  const studentRow = findStudentRow_(studentsSheet, rollNo);
+  if (studentRow === -1) throw new Error('Student with roll number ' + rollNo + ' was not found in ' + className + '.');
+  const studentName = String(studentsSheet.getRange(studentRow, 2).getValue()).trim();
+
+  const months = collectTestResultsForStudent_(ss, rollNo);
+  const attendance = collectAttendanceForStudent_(ss, rollNo);
+
+  const grandObtained = months.reduce(function (sum, m) { return sum + m.totalObtained; }, 0);
+  const grandMax = months.reduce(function (sum, m) { return sum + m.totalMax; }, 0);
+  const grandPercentage = grandMax > 0 ? (grandObtained / grandMax * 100) : 0;
+
+  const doc = DocumentApp.create('TEMP - ' + studentName + ' Performance Report - ' + new Date().getTime());
+  const docId = doc.getId();
+
+  try {
+    const body = doc.getBody();
+    body.setMarginTop(36).setMarginBottom(36).setMarginLeft(50).setMarginRight(50);
+
+    const title = body.appendParagraph('SYNAPSE ACADEMY');
+    title.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    title.editAsText().setBold(true).setFontSize(18);
+
+    const tagline = body.appendParagraph('Bridging Students With Success');
+    tagline.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    tagline.editAsText().setItalic(true).setFontSize(11);
+
+    const subtitle = body.appendParagraph('INDIVIDUAL STUDENT PERFORMANCE REPORT');
+    subtitle.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    subtitle.editAsText().setBold(true).setFontSize(13);
+
+    const monthRangeLabel = months.length
+      ? (months[0].label + (months.length > 1 ? ' - ' + months[months.length - 1].label : ''))
+      : 'No tests recorded yet';
+    const sessionLine = body.appendParagraph(
+      'Academic Session: ' + getAcademicSessionLabel_() +
+      ' | Class: ' + className +
+      ' | Period: ' + monthRangeLabel
+    );
+    sessionLine.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    sessionLine.editAsText().setFontSize(10);
+
+    body.appendParagraph(' ');
+    const nameLine = body.appendParagraph('Student Name: ' + studentName + '     Roll No: ' + rollNo + '     Class: ' + className);
+    nameLine.editAsText().setBold(true);
+    body.appendParagraph(' ');
+
+    if (!months.length) {
+      body.appendParagraph('No test results have been recorded for this student yet.').editAsText().setItalic(true);
+      body.appendParagraph(' ');
+    }
+
+    months.forEach(function (m) {
+      const heading = body.appendParagraph('TEST RESULTS — ' + m.label.toUpperCase());
+      heading.editAsText().setBold(true).setFontSize(12);
+
+      const tableData = [['EXAM', 'SUBJECT & CHAPTER', 'MARKS OBTAINED', 'MAXIMUM MARKS', 'PERCENTAGE (%)']];
+      m.exams.forEach(function (e, idx) {
+        const dateTag = formatDdMm_(e.isoDate);
+        const subjectCell = e.chapter
+          ? (e.subject + '\n' + e.chapter + ' (' + dateTag + ')')
+          : (e.subject + ' (' + dateTag + ')');
+        const examPct = e.isAbsent ? 'AB' : formatPercent_(e.totalMarks > 0 ? (e.obtained / e.totalMarks * 100) : 0);
+        tableData.push([
+          'Exam ' + (idx + 1),
+          subjectCell,
+          String(e.display),
+          String(e.totalMarks),
+          examPct
+        ]);
+      });
+      tableData.push([
+        '',
+        m.label.split(' ')[0].toUpperCase() + ' TOTAL',
+        String(m.totalObtained),
+        String(m.totalMax),
+        formatPercent_(m.percentage)
+      ]);
+
+      const table = body.appendTable(tableData);
+      boldTableRow_(table.getRow(0));
+      boldTableRow_(table.getRow(table.getNumRows() - 1));
+      body.appendParagraph(' ');
+    });
+
+    const overallHeading = body.appendParagraph('OVERALL RESULT');
+    overallHeading.editAsText().setBold(true).setFontSize(12);
+    const overallLine = body.appendParagraph(grandObtained + ' / ' + grandMax + '     ' + formatPercent_(grandPercentage));
+    overallLine.editAsText().setBold(true).setFontSize(14);
+    body.appendParagraph('Grand Total Percentage').editAsText().setItalic(true).setFontSize(9);
+    body.appendParagraph(' ');
+
+    const attHeading = body.appendParagraph('ATTENDANCE SUMMARY');
+    attHeading.editAsText().setBold(true).setFontSize(12);
+    const attTable = body.appendTable([
+      ['TOTAL DAYS', 'PRESENT', 'ABSENT', 'ATTENDANCE %'],
+      [String(attendance.total), String(attendance.present), String(attendance.absent), formatPercent_(attendance.percentage)]
+    ]);
+    boldTableRow_(attTable.getRow(0));
+    body.appendParagraph(' ');
+
+    const footer = body.appendParagraph('This is a computer-generated document issued by Synapse Academy, Ahmedabad, Gujarat.');
+    footer.setAlignment(DocumentApp.HorizontalAlignment.CENTER);
+    footer.editAsText().setItalic(true).setFontSize(8.5);
+
+    doc.saveAndClose();
+
+    const pdfBlob = DriveApp.getFileById(docId).getAs(MimeType.PDF);
+    const fileName = (studentName.replace(/[^A-Za-z0-9 _-]/g, '').trim() || rollNo) + '_Performance_Report.pdf';
+    pdfBlob.setName(fileName);
+
+    return { fileName: fileName, base64: Utilities.base64Encode(pdfBlob.getBytes()) };
+  } finally {
+    DriveApp.getFileById(docId).setTrashed(true);
+  }
+}
+
+// ---------------------------------------------------------------------
+// WHATSAPP MESSAGE GENERATOR (ATTENDANCE)
+// ---------------------------------------------------------------------
+function getAttendanceInfoForClass_(cls, isoDate) {
+  const displayDate = formatDisplayDate_(isoDate);
+  const ss = SpreadsheetApp.openById(cls.sheetId);
+  const sheetName = getMonthSheetNameFromIso_(isoDate);
+  const sheet = ss.getSheetByName(sheetName);
+  if (!sheet) return { marked: false, absentees: [] };
+
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 2 || lastCol < 3) return { marked: false, absentees: [] };
+
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  let dateCol = -1;
+  for (let c = 2; c < headers.length; c++) {
+    if (headerToDisplayString_(headers[c]) === displayDate) { dateCol = c + 1; break; }
+  }
+  if (dateCol === -1) return { marked: false, absentees: [] };
+
+  const names = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
+  const statuses = sheet.getRange(2, dateCol, lastRow - 1, 1).getValues();
+
+  const absentees = [];
+  for (let i = 0; i < names.length; i++) {
+    const nm = String(names[i][0]).trim();
+    if (!nm) continue;
+    if (statuses[i][0] === 'A') absentees.push(nm);
+  }
+  return { marked: true, absentees: absentees };
+}
+
+function buildWhatsAppMessage_(className, isoDate, info) {
+  const fullDate = formatFullDate_(isoDate);
+
+  if (!info.marked) {
+    return (
+      '*' + className + '*\n' +
+      '⚠️ Attendance has not been marked yet for today\'s *LECTURE* on ' + fullDate + '.'
+    );
+  }
+
+  if (info.absentees.length) {
+    const listText = info.absentees
+      .map(function (n, i) { return (i + 1) + '. ' + n; })
+      .join('\n');
+
+    return (
+      '*' + className + '*\n' +
+      '📢 *Attendance Update – ' + fullDate + '*\n\n' +
+      'The following students were *Absent* for today\'s *LECTURE*:\n\n' +
+      listText + '\n\n' +
+      'Parents are kindly requested to ensure regular attendance. \n\n' +
+      '~*Synapse Academy*'
+    );
+  }
+
+  return (
+    '*' + className + '*\n' +
+    '📢 *Attendance Update – ' + fullDate + '*\n\n' +
+    'All students were *Present* today\'s *LECTURE*. 🎉\n\n' +
+    '~*Synapse Academy*'
+  );
+}
+
+function getWhatsAppMessages(isoDate) {
+  isoDate = (isoDate || '').trim();
+  if (!isoDate) throw new Error('Date is required.');
+
+  const map = getClassMap_();
+  return map.map(function (cls) {
+    const info = getAttendanceInfoForClass_(cls, isoDate);
+    return {
+      className: cls.name,
+      message: buildWhatsAppMessage_(cls.name, isoDate, info),
+      marked: info.marked,
+      absentCount: info.absentees.length
+    };
+  });
+}
+
+function printClassesForPortal() {
+  const lines = getClassMap_().map(function (c) {
+    return "  { name: '" + c.name.replace(/'/g, "\\'") + "', code: '" +
+      c.name.replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6) +
+      "', sheetId: '" + c.sheetId + "' },";
+  });
+  Logger.log('const CLASSES = [\n' + lines.join('\n') + '\n];');
+}
+
+// ---------------------------------------------------------------------
+// HTTP POST API (WITH SESSION AUTH)
+// ---------------------------------------------------------------------
+function doPost(e) {
+  try {
+    const payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    const fn = payload.fn;
+    const args = Array.isArray(payload.args) ? payload.args : [];
+    const token = payload.token || '';
+
+    // Public auth endpoints (no existing token required)
+    if (fn === 'loginUser') {
+      const loginRes = loginUser(args[0], args[1]);
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, result: loginRes }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (fn === 'verifySession') {
+      const verifyRes = verifySession(args[0] || token);
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, result: verifyRes }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    if (fn === 'logoutUser') {
+      const logoutRes = logoutUser(args[0] || token);
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: true, result: logoutRes }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // All app actions require a valid session token
+    requireAuth_(token);
+
+    const allowed = getAllowedActions_();
+    if (!allowed[fn]) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ ok: false, error: 'Unknown function: ' + fn }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const result = allowed[fn].apply(null, args);
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true, result: result }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    const msg = err && err.message ? err.message : String(err);
+    const isAuthError = msg.indexOf('AUTH_REQUIRED:') === 0;
+    return ContentService
+      .createTextOutput(JSON.stringify({
+        ok: false,
+        authError: isAuthError,
+        error: isAuthError ? msg.replace('AUTH_REQUIRED:', '').trim() : msg
+      }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
